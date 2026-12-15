@@ -126,7 +126,7 @@ W.classify();
 const HG = W.heightGrid();
 const { x0: GX0, z0: GZ0, cell: GC, nx: GNX, nz: GNZ } = W.GRID;
 // ---- block tiles: every land tile is its own matte block with a rounded top
-const BLOCKS = MATTE;
+const BLOCKS = false; // block tiles tried and rejected: back to the smooth matte ground
 const TOPS = new Array(W.COLS * W.ROWS).fill(null), RAWH = new Float32Array(W.COLS * W.ROWS);
 if (BLOCKS) {
   const raw = [];
