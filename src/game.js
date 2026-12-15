@@ -20,7 +20,7 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ unit visuals
   const units = [];
-  const HEIGHT = { hero: 2.7, unit: 2.3, kebo: 2.4, ketapel: 2.0, kapal: 2.6 };
+  const HEIGHT = { hero: 1.7, unit: 1.5, kebo: 1.6, ketapel: 1.4, kapal: 1.9 }; // ~half a tree, a third of a house
   const blobTex = ctx.smokeTex;
   const ringGeo = {
     blue: new THREE.TorusGeometry(0.95, 0.07, 4, 32).rotateX(Math.PI / 2),
@@ -62,6 +62,27 @@ export function initGame(ctx) {
   function tilePos(c, r) { const [x, z] = W.tileCenter(c, r); return new THREE.Vector3(x, groundY(c, r), z); }
   function placeAt(u, c, r) { u.c = c; u.r = r; u.g.position.copy(tilePos(c, r)); }
   const unitAt = (c, r) => units.find((u) => !u.dead && u.c === c && u.r === r);
+  // ------------------------------------------------------------ fog of war (kabut perang)
+  // 0 = never seen, 1 = explored (dim, enemies hidden), 2 = in sight of a blue unit
+  const fogOn = ctx.params.get('fog') !== '0';
+  const explored = new Uint8Array(W.COLS * W.ROWS), sight = new Uint8Array(W.COLS * W.ROWS);
+  const visionOf = (u) => (u.T.hero ? 5 : u.type === 'pemanah' ? 5 : 4) + (isFly(u) ? 1 : 0) + ('HG'.includes(W.tileAt(u.c, u.r)) ? 1 : 0);
+  let fogKey = '';
+  function refreshFog(force) {
+    const blues = units.filter((u) => !u.dead && u.team === 'blue');
+    const key = blues.map((u) => u.c + ',' + u.r).join('|');
+    if (key === fogKey && !force) return; fogKey = key;
+    sight.fill(0);
+    const mark = (c, r, v) => { if (W.inGrid(c, r)) { sight[r * W.COLS + c] = 1; explored[r * W.COLS + c] = 1; } };
+    for (const u of blues) { const R0 = visionOf(u); for (let dr = -R0; dr <= R0; dr++) for (let dc = -R0; dc <= R0; dc++) if (dc * dc + dr * dr <= R0 * R0 + 1) mark(u.c + dc, u.r + dr); }
+    { const [fc, fr] = W.FORTS.blue; for (let dr = -3; dr <= 3; dr++) for (let dc = -3; dc <= 3; dc++) mark(fc + dc, fr + dr); }
+    const d = ctx.fogTex.image.data;
+    for (let i = 0; i < sight.length; i++) d[i * 4] = !fogOn ? 255 : sight[i] ? 255 : explored[i] ? 120 : 0;
+    ctx.fogTex.needsUpdate = true;
+  }
+  const seen = (c, r) => !fogOn || sight[r * W.COLS + c] === 1;
+  function applyFogToUnits() { for (const u of units) if (!u.dead && u.team !== 'blue') u.g.visible = seen(u.c, u.r); }
+  window.PW_fog = { explored, sight };
   const isFly = (u) => !!u.T.fly;
   const canStand = (u, t) => {
     if (!t) return false;
@@ -212,7 +233,7 @@ export function initGame(ctx) {
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   function pickTile(e) {
     mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
-    const objs = [terrain, ctx.water, ...units.filter((u) => !u.dead).map((u) => u.vis)];
+    const objs = [terrain, ctx.water, ...units.filter((u) => !u.dead && u.g.visible).map((u) => u.vis)];
     const hit = ray.intersectObjects(objs, false)[0]; if (!hit) return null;
     const u = units.find((q) => q.vis === hit.object); if (u) return [u.c, u.r];
     return W.worldToTile(hit.point.x, hit.point.z);
@@ -220,7 +241,7 @@ export function initGame(ctx) {
   async function onTap(e) {
     if (state !== 'player') return;
     const t = pickTile(e); if (!t) return;
-    const [c, r] = t; const u = unitAt(c, r);
+    const [c, r] = t; let u = unitAt(c, r); if (u && u.team !== 'blue' && !seen(c, r)) u = null;
     if (sel && sel.team === 'blue' && !sel.acted && u && u.team !== 'blue' && canHit(sel, u)) {
       const skill = action[0] === 's' ? sel.T.skills[+action[1]] : null;
       const a = sel; sel = null; paint(); actionBar(null);
@@ -424,6 +445,7 @@ export function initGame(ctx) {
     const dir = d0.clone().sub(a0); dir.y = 0; if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0); dir.normalize();
     let side = new THREE.Vector3(-dir.z, 0, dir.x); if (side.dot(camera.position.clone().sub(mid)) < 0) side.negate();
     const span = Math.max(9, a0.distanceTo(d0) * 1.5 + 6.5) + (att.T.model || def.T.model ? 3 : 0);
+    att.g.visible = true; def.g.visible = true;
     const hidden = units.filter((u) => !u.dead && u !== att && u !== def && u.g.visible); hidden.forEach((u) => (u.g.visible = false));
     $('wipe').className = 'go'; setTimeout(() => ($('wipe').className = ''), 700 * speed + 200);
     await flyTo({ pos: mid.clone().add(side.multiplyScalar(span * 1.1)).add(new THREE.Vector3(0, span * 0.72, 0)), target: mid.clone().add(new THREE.Vector3(0, 1.7, 0)) }, 0.6 * speed);
@@ -528,7 +550,8 @@ export function initGame(ctx) {
     // camera follows the enemy: first the group that moves, then each attacker, then back to the player's view
     const playerView = { pos: camera.position.clone(), target: controls.target.clone() };
     const movers = plans.filter((p) => !p.e && (p.c !== p.u.c || p.r !== p.u.r));
-    await viewOn(movers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.9);
+    const seenMovers = movers.filter((p) => seen(p.u.c, p.u.r) || seen(p.c, p.r));
+    await viewOn(seenMovers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.9);
     // non-attacking units move together, then attacks one by one with the camera
     const claimed = new Set();
     await Promise.all(plans.filter((p) => !p.e).map((p) => { const k = p.c + ',' + p.r; if (claimed.has(k) || unitAt(p.c, p.r) && unitAt(p.c, p.r) !== p.u) return null; claimed.add(k); return walk(p.u, p.c, p.r); }));
@@ -586,6 +609,7 @@ export function initGame(ctx) {
   const camDir = new THREE.Vector3();
   function update(dt, t) {
     if (window.PW_frozen) dt = 0;
+    if (!battleOn) { refreshFog(false); applyFogToUnits(); }
     for (let i = tweens.length - 1; i >= 0; i--) {
       const tw = tweens[i]; tw.t += skipping ? 1e9 : dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(k);
       if (k >= 1) { tweens.splice(i, 1); tw.res(); }

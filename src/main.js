@@ -153,13 +153,35 @@ const tileTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4), W.COL
 tileTex.needsUpdate = true;
 const teamTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4), W.COLS, W.ROWS, THREE.RGBAFormat);
 teamTex.needsUpdate = true;
+const fogTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4).fill(255), W.COLS, W.ROWS, THREE.RGBAFormat);
+fogTex.magFilter = fogTex.minFilter = THREE.LinearFilter; fogTex.needsUpdate = true;
 const gridU = {
+  uFogTex: { value: fogTex },
   uTeamTex: { value: teamTex }, uRoadTex: { value: roadTex },
   uGridOrigin: { value: new THREE.Vector2(W.X0, W.Z0) }, uTile: { value: W.TILE }, uDims: { value: new THREE.Vector2(W.COLS, W.ROWS) },
   uGridOn: { value: 1 }, uHover: { value: new THREE.Vector2(-9, -9) }, uTileTex: { value: tileTex }, uTime: { value: 0 },
 };
 const GRID_GLSL = `
-  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform float uTime;
+  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform sampler2D uFogTex; uniform float uTime;
+  float fhash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+  float fnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(fhash(i), fhash(i+vec2(1,0)), f.x), mix(fhash(i+vec2(0,1)), fhash(i+vec2(1,1)), f.x), f.y); }
+  // kabut perang: unexplored = drifting dark cloud, explored = dimmed and desaturated
+  vec3 fogShade(vec3 col, vec3 wp) {
+    vec2 g = (wp.xz - uGridOrigin) / uTile;
+    vec2 uv = clamp(g / uDims, vec2(0.5) / uDims, vec2(1.0) - vec2(0.5) / uDims);
+    float v = texture2D(uFogTex, uv).r;
+    float outside = step(g.x, -1.5) + step(g.y, -1.5) + step(uDims.x + 1.5, g.x) + step(uDims.y + 1.5, g.y);
+    if (outside > 0.0) return col;
+    float n = fnoise(wp.xz * 0.06 + vec2(uTime * 0.03, uTime * 0.02)) * 0.65 + fnoise(wp.xz * 0.17 - uTime * 0.025) * 0.35;
+    float unexp = 1.0 - smoothstep(0.18 + n * 0.12, 0.42 + n * 0.12, v);
+    float dim = 1.0 - smoothstep(0.62, 0.92, v);
+    float lum = dot(col, vec3(0.3, 0.59, 0.11));
+    col = mix(col, mix(col, vec3(lum), 0.55) * 0.62, dim);
+    float edgeD = min(min(g.x, g.y), min(uDims.x - g.x, uDims.y - g.y));
+    unexp *= smoothstep(-1.5, 2.5, edgeD);
+    vec3 cloud = mix(vec3(0.16, 0.18, 0.26), vec3(0.36, 0.35, 0.42), n);
+    return mix(col, cloud + col * 0.08, unexp * 0.93);
+  }
   vec3 gridShade(vec3 base, vec3 wp, float onWater) {
     vec2 g = (wp.xz - uGridOrigin) / uTile;
     if (g.x <= 0.0 || g.y <= 0.0 || g.x >= uDims.x || g.y >= uDims.y) return base;
@@ -215,6 +237,7 @@ terrainMat.onBeforeCompile = (sh) => {
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
     .replace('#include <color_fragment>', '#include <color_fragment>\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
+    .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
 };
 const terrain = new THREE.Mesh(buildTerrain(), terrainMat);
@@ -277,6 +300,7 @@ scene.add(terrain);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
+        gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vW);
       }`,
   });
   water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), mat);
@@ -286,14 +310,27 @@ scene.add(terrain);
 // ---------------------------------------------------------------- props per tile
 const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
 const propMatDS = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, side: THREE.DoubleSide });
-function instanced(geo, list, mat = propMat) {
+function fogPatch(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, gridU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nfw = instanceMatrix * fw;\n#endif\nvFW = (modelMatrix * fw).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;\n' + GRID_GLSL)
+      .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
+  };
+  return mat;
+}
+[propMat, propMatDS].forEach(fogPatch);
+const tallByTile = new Map(); // "c,r" -> [{ m, i, mat }]
+function instanced(geo, list, mat = propMat, tall = false) {
   if (!list.length) return null;
   const m = new THREE.InstancedMesh(geo, mat, list.length);
   const o = new THREE.Object3D(), c = new THREE.Color();
   list.forEach((it, i) => {
     o.position.set(it.x, it.y, it.z); o.rotation.set(0, it.ry || 0, 0);
     if (it.sv) o.scale.set(...it.sv); else o.scale.setScalar(it.s || 1);
-    o.updateMatrix(); m.setMatrixAt(i, o.matrix); const v = it.tint ?? 1; m.setColorAt(i, c.setRGB(v, v, v));
+    o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+    if (tall) { const tt = W.worldToTile(it.x, it.z); if (tt) { const k = tt[0] + ',' + tt[1]; if (!tallByTile.has(k)) tallByTile.set(k, []); tallByTile.get(k).push({ m, i, mat: o.matrix.clone() }); } } const v = it.tint ?? 1; m.setColorAt(i, c.setRGB(v, v, v));
   });
   m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
 }
@@ -301,29 +338,34 @@ const palms = [[], []], trees = [[], []], pines = [], bushes = [], rocks = [[], 
 const put = (list, x, z, s, extra = {}) => list.push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: s * 0.62, tint: 0.88 + R() * 0.24, ...extra });
 const TS = W.TILE / 6;
 const EDGE = [[-1.95, -1.95], [0, -2.1], [1.95, -1.95], [2.1, 0], [1.95, 1.95], [0, 2.1], [-1.95, 1.95], [-2.1, 0]].map(([a, b]) => [a * TS, b * TS]);
+const CORNER = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(([a, b]) => [a * TS * 2.05, b * TS * 2.05]);
+const TREE_S = 2.1; // trees stand taller than a soldier (~2.3)
 const jitter = () => (R() - 0.5) * 0.6 * TS;
+const nearVillage = new Set();
+for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) nearVillage.add((c + dc) + ',' + (r + dr));
 for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
   const t = W.tileAt(c, r); const [cx, cz] = W.tileCenter(c, r);
+  if (nearVillage.has(c + ',' + r) && 'SAK'.includes(t)) continue;
   const dv = Math.hypot(cx - W.VOLCANO[0], cz - W.VOLCANO[1]);
   const dm = Math.hypot(cx - W.MESA[0], cz - W.MESA[1]);
   if (t === 'A') {
-    for (const [ox, oz] of EDGE) if (R() < 0.45) put(trees[R() < 0.5 ? 0 : 1], cx + ox + jitter(), cz + oz + jitter(), 0.6 + R() * 0.2);
+    for (const [ox, oz] of CORNER) if (R() < 0.6) put(trees[R() < 0.5 ? 0 : 1], cx + ox + jitter() * 0.4, cz + oz + jitter() * 0.4, (0.6 + R() * 0.2) * TREE_S);
+    for (const [ox, oz] of EDGE) if (R() < 0.06) put(bushes, cx + ox, cz + oz, 0.7);
   } else if (t === 'P') {
-    for (const [ox, oz] of EDGE) if (R() < 0.3) put(palms[R() < 0.5 ? 0 : 1], cx + ox + jitter(), cz + oz + jitter(), 0.8 + R() * 0.3);
+    for (const [ox, oz] of CORNER) if (R() < 0.35) put(palms[R() < 0.5 ? 0 : 1], cx + ox, cz + oz, (0.8 + R() * 0.3) * 1.6);
   } else if (t === 'S' || t === 'R') {
-    for (const [ox, oz] of EDGE) { const q = R(); if (q < 0.03) put(trees[0], cx + ox + jitter(), cz + oz + jitter(), 0.55); else if (q < 0.2) put(bushes, cx + ox + jitter(), cz + oz + jitter(), 0.6 + R() * 0.4); else if (q < 0.36 && W.heightAt(cx, cz) < 2) put(palms[0], cx + ox, cz + oz, 0.8); }
+    for (const [ox, oz] of EDGE) { const q = R(); if (q < 0.015) put(trees[0], cx + ox * 1.05, cz + oz * 1.05, 0.55 * TREE_S); else if (q < 0.06) put(bushes, cx + ox + jitter(), cz + oz + jitter(), 0.6 + R() * 0.4); else if (q < 0.26 && W.heightAt(cx, cz) < 2) put(palms[0], cx + ox * 1.05, cz + oz * 1.05, 0.8 * 1.6); }
   } else if (t === 'K') {
     for (const [ox, oz] of EDGE) { const q = R(); if (q < 0.18) put(rocks[1], cx + ox + jitter(), cz + oz + jitter(), 0.4 + R() * 0.4); else if (q < 0.3) put(bushes, cx + ox, cz + oz, 0.5, { tint: 0.75 }); }
   } else if (t === 'H') {
     for (const [ox, oz] of EDGE) {
       const q = R(); const x = cx + ox + jitter(), z = cz + oz + jitter();
-      if (dv < 18 * W.HS * W.K) { if (q < 0.2 && W.heightAt(x, z) < 12) put(pines, x, z, 0.6 + R() * 0.3); else if (q < 0.45) put(rocks[q < 0.38 ? 0 : 2], x, z, 0.5 + R() * 0.6); }
-      else if (dm < 13 * W.HS * W.K) { if (q < 0.3) put(R() < 0.5 ? pines : trees[1], x, z, 0.6 + R() * 0.2); }
-      else if (q < 0.25) put(rocks[2], x, z, 0.5 + R() * 0.5); else if (q < 0.38) put(trees[1], x, z, 0.6);
+      if (dv < 18 * W.HS * W.K) { if (q < 0.14 && W.heightAt(x, z) < 12) put(pines, x, z, (0.6 + R() * 0.3) * 1.7); else if (q < 0.45) put(rocks[q < 0.38 ? 0 : 2], x, z, 0.5 + R() * 0.6); }
+      else if (dm < 13 * W.HS * W.K) { if (q < 0.18) put(R() < 0.5 ? pines : trees[1], x, z, (0.6 + R() * 0.2) * 1.7); }
+      else if (q < 0.25) put(rocks[2], x, z, 0.5 + R() * 0.5); else if (q < 0.3) put(trees[1], x, z, 0.6 * TREE_S);
     }
   } else if (t === 'D') {
-    for (const [k, [ox, oz]] of [[0, [-0.75, -0.8]], [1, [0.85, -0.7]]]) houses[k % 2].push({ x: cx + ox, y: W.heightAt(cx + ox, cz + oz) - 0.05, z: cz + oz, ry: Math.round(R() * 3) * Math.PI / 2 + (R() - 0.5) * 0.3, s: 0.5 });
-    put(palms[1], cx + 1.1, cz + 1.1, 0.85);
+    // decorated below (village block)
   }
 }
 // sea stacks around the board edge (outside play tiles' centres)
@@ -332,12 +374,37 @@ for (let k = 0; k < 6000; k++) {
   const tt = W.worldToTile(x, z); if (tt) { const [c, r] = tt; const [cx, cz] = W.tileCenter(c, r); if (Math.hypot(x - cx, z - cz) < 1.1) continue; }
   if (h < -0.3 && h > -2.5 && R() < 0.03) rocks[k % 3].push({ x, y: h + 0.15, z, ry: R() * 6, s: 0.5 + R() * 0.8, tint: 0.8 + R() * 0.2 });
 }
-instanced(P.palmGeo(0), palms[0], propMatDS); instanced(P.palmGeo(1), palms[1], propMatDS);
-const softMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
-instanced(P.treeGeo(0), trees[0], softMat); instanced(P.treeGeo(1), trees[1], softMat);
-instanced(P.pineGeo(), pines); instanced(P.bushGeo(), bushes, softMat);
+instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true);
+const softMat = fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+instanced(P.treeGeo(0), trees[0], softMat, true); instanced(P.treeGeo(1), trees[1], softMat, true);
+instanced(P.pineGeo(), pines, propMat, true); instanced(P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
-instanced(P.houseGeo(0x7A4A2A), houses[0]); instanced(P.houseGeo(0xA5452E), houses[1]);
+// village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
+const fences = [], lamps = [], pots = [];
+const yAt = (x, z) => W.heightAt(x, z) - 0.04;
+const addHouse = (x, z, ry, k, s = 0.92) => houses[k].push({ x, y: Math.min(yAt(x - 1, z), yAt(x + 1, z), yAt(x, z)), z, ry, s });
+const faceTo = (dx, dz) => Math.atan2(dx, dz);
+for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') {
+  const [cx, cz] = W.tileCenter(c, r);
+  const road = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dc, dr]) => 'RBFD'.includes(W.tileAt(c + dc, r + dr) || '-'));
+  const [fx, fz] = road[0] || [0, 1];
+  // main house sits on the side away from the first road, door facing the plaza
+  addHouse(cx - fx * 0.75, cz - fz * 0.75, faceTo(fx, fz), (c + r) % 2, 1.15);
+  lamps.push({ x: cx + fz * 1.25 + fx * 0.9, y: yAt(cx, cz), z: cz + fx * 1.25 + fz * 0.9, ry: 0, s: 1.0 });
+  pots.push({ x: cx - fz * 1.0, y: yAt(cx, cz), z: cz - fx * 1.0, ry: R() * 6, s: 1 });
+  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const t = W.tileAt(c + dc, r + dr); if (!t || !'SAK'.includes(t)) continue;
+    const [nx, nz] = W.tileCenter(c + dc, r + dr);
+    addHouse(nx + dc * 0.1, nz + dr * 0.1, faceTo(-dc, -dr), (c + r + dc + 3 * dr + 2) % 2, 1.3);
+    // fence along the outer edge and a lamp at the front corner
+    fences.push({ x: nx + dc * 1.4, y: yAt(nx + dc * 1.4, nz + dr * 1.4), z: nz + dr * 1.4, ry: dc ? Math.PI / 2 : 0, s: 1.15 });
+    lamps.push({ x: nx - dc * 1.25 + dr * 1.3, y: yAt(nx, nz), z: nz - dr * 1.25 + dc * 1.3, ry: 0, s: 1.0 });
+    put(palms[1], nx + dr * 1.25 + dc * 0.8, nz + dc * 1.25 + dr * 0.8, 1.4);
+    put(bushes, nx - dr * 1.2, nz - dc * 1.2, 0.8);
+  }
+}
+instanced(P.houseGeo(0xD9533B, 0xD9A66B), houses[0]); instanced(P.houseGeo(0x2F6F73, 0xE0B07A), houses[1]);
+instanced(P.fenceGeo(2.4), fences); instanced(P.lampGeo(), lamps); instanced(P.potGeo(), pots);
 
 // candi: terrace summit (west) and mesa top (east) — landmarks at tile corners
 const candiList = [];
@@ -419,7 +486,7 @@ for (const [cx, cz, rx, rz, y, sp, n] of [[4, -8, 90, 66, 26, 0.055, 7], [-26, 1
   flocks.push({ cx, cz, rx, rz, y, sp, a: R() * 6.28, birds });
 }
 // ships: prau sailing on wide loops around the island
-const boatGeo = P.boatGeo(); const boats = [];
+const boatGeo = P.sailboatGeo(); const boats = [];
 for (const [rx, rz, sp, a0] of [[158, 125, 0.013, 0], [158, 125, 0.013, 3.2], [180, 145, -0.01, 1.4], [180, 145, -0.01, 4.6], [140, 116, 0.016, 2.3], [140, 116, -0.015, 5.4]]) {
   const m = new THREE.Mesh(boatGeo, propMatDS); m.castShadow = true; m.scale.setScalar(1.2); scene.add(m);
   boats.push({ m, cx: W.AXIS, cz: 0, rx, rz, sp, a: a0 });
@@ -452,10 +519,23 @@ applyQuality(); frameDefault();
 if (params.get('cam')) { const [x, y, z, tx, ty, tz] = params.get('cam').split(',').map(Number); controls.target.set(tx, ty, tz); camera.position.set(x, y, z); controls.update(); }
 
 if (params.get('noterrain')) terrain.visible = false;
-const ctx = { THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, gridU, W, R, params, homeView, smokeTex, isMobile };
+const ctx = { THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, fogTex, gridU, W, R, params, homeView, smokeTex, isMobile };
 const game = initGame(ctx);
 PW.game = game; PW.camera = camera; PW.controls = controls;
 
+let occT = 0, occKey = ''; const shrunk = new Set(); const _m4 = new THREE.Matrix4(), _sc = new THREE.Matrix4().makeScale(0.3, 0.3, 0.3);
+function updateOcclusion() {
+  const want = new Set();
+  const cam = camera.position, fwd = new THREE.Vector3(); camera.getWorldDirection(fwd);
+  const sx = Math.round(-Math.sign(fwd.x) * (Math.abs(fwd.x) > 0.38 ? 1 : 0)), sz = Math.round(-Math.sign(fwd.z) * (Math.abs(fwd.z) > 0.38 ? 1 : 0));
+  for (const u of PW_units) if (!u.dead) { want.add(u.c + ',' + u.r); want.add((u.c + sx) + ',' + (u.r + sz)); if (sx) want.add((u.c + sx) + ',' + u.r); if (sz) want.add(u.c + ',' + (u.r + sz)); }
+  const key = [...want].sort().join('|'); if (key === occKey) return; occKey = key;
+  const dirty = new Set();
+  const apply = (k, small) => { for (const e of tallByTile.get(k) || []) { if (small) { const p = new THREE.Vector3().setFromMatrixPosition(e.mat); _m4.copy(e.mat).premultiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z)).premultiply(_sc).premultiply(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)); e.m.setMatrixAt(e.i, _m4); } else e.m.setMatrixAt(e.i, e.mat); dirty.add(e.m); } };
+  for (const k of shrunk) if (!want.has(k)) { apply(k, false); shrunk.delete(k); }
+  for (const k of want) if (!shrunk.has(k) && tallByTile.has(k)) { apply(k, true); shrunk.add(k); }
+  for (const m of dirty) m.instanceMatrix.needsUpdate = true;
+}
 const clock = new THREE.Clock();
 let fpsAcc = 0, fpsN = 0, fpsChecked = false;
 function loop() {
@@ -488,6 +568,8 @@ function loop() {
     b.m.rotation.set(Math.sin(t * 1.3 + b.a) * 0.05, Math.atan2(-vz, vx), Math.sin(t * 1.1 + b.a) * 0.06);
   }
   game.update(dt, t);
+  // trees on a tile with a unit (or right in front of it) shrink to bushes so units stay visible
+  occT += dt; if (occT > 0.25) { occT = 0; updateOcclusion(); }
   controls.update();
   composer.render();
   if (!fpsChecked && !params.get('q') && t > 1) { fpsAcc += dt; fpsN++; if (t > 3) { fpsChecked = true; PW.fps = fpsN / fpsAcc; if (PW.fps < 40 && quality === 2) { quality = 1; applyQuality(); $('btn-q').textContent = 'Hemat'; } } }

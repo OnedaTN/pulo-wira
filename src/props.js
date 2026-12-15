@@ -109,28 +109,77 @@ function prism(w, h, d) { // gable roof, ridge along X
   return g;
 }
 
-export function houseGeo(roofHex = 0x7A4A2A) {
+// rumah panggung: stilts, porch with railing, steps, plank walls, windows, overhanging gable roof
+export function houseGeo(roofHex = 0xD9533B, wallHex = 0xD9A66B) {
+  const parts = [], B = (w, h, d, x, y, z, c, j = 0) => parts.push(paint(T(new THREE.BoxGeometry(w, h, d), x, y, z), c, j));
+  const legH = 0.55, fy = legH + 0.06, trim = 0xF3E6CF, dark = 0x6B4026;
+  for (const x of [-0.95, 0, 0.95]) for (const z of [-0.7, 0.35, 0.95]) B(0.13, legH, 0.13, x, legH / 2, z, 0x7A4A2A);
+  B(2.25, 0.12, 1.85, 0, fy, 0.12, 0xB9773F);                          // floor incl. porch
+  for (let i = 0; i < 6; i++) B(2.25, 0.02, 0.02, 0, fy + 0.065, -0.7 + i * 0.33, 0x9C5F30);
+  const wy = fy + 0.06, wh = 1.0;
+  B(1.9, wh, 1.15, 0, wy + wh / 2, -0.28, wallHex, 0.05);              // walls
+  for (let i = 1; i < 6; i++) B(1.92, 0.025, 1.17, 0, wy + i * (wh / 6), -0.28, 0xB98552);  // plank lines
+  for (const x of [-0.95, 0.95]) for (const z of [-0.85, 0.29]) B(0.09, wh, 0.09, x, wy + wh / 2, z, trim);
+  B(0.4, 0.66, 0.04, 0.45, wy + 0.33, 0.31, 0x2F6F73);                 // door
+  B(0.05, 0.05, 0.03, 0.6, wy + 0.33, 0.34, 0xF2C14E);
+  B(0.48, 0.06, 0.05, 0.45, wy + 0.69, 0.32, trim);
+  for (const x of [-0.45]) { B(0.52, 0.4, 0.04, x, wy + 0.55, 0.31, trim); B(0.42, 0.3, 0.05, x, wy + 0.55, 0.32, 0x3E6E9E); B(0.03, 0.3, 0.06, x, wy + 0.55, 0.33, trim); }
+  for (const z of [-0.6, -0.05]) { B(0.04, 0.34, 0.4, 0.96, wy + 0.58, z, trim); B(0.05, 0.26, 0.32, 0.965, wy + 0.58, z, 0x3E6E9E); }
+  // porch railing (front and sides), leaving the step opening
+  const ry = fy + 0.3;
+  for (const x of [-1.08, -0.75, -0.42, -0.09, 1.08]) B(0.06, 0.42, 0.06, x, fy + 0.21, 1.0, trim);
+  B(1.05, 0.06, 0.07, -0.58, ry + 0.12, 1.0, trim); B(0.05, 0.06, 0.07, 1.08, ry + 0.12, 1.0, trim);
+  for (const sx of [-1.08, 1.08]) { B(0.07, 0.06, 0.7, sx, ry + 0.12, 0.66, trim); B(0.06, 0.42, 0.06, sx, fy + 0.21, 0.35, trim); }
+  for (let i = 0; i < 3; i++) B(0.6, 0.07, 0.24, 0.5, fy - 0.12 - i * 0.17, 1.12 + i * 0.22, 0xA8693A);   // steps
+  // roof: two thick slabs with overhang + ridge + white fascia
+  const pitch = 0.6, half = 0.88, rw = 2.55;
+  for (const s2 of [-1, 1]) {
+    const r = new THREE.BoxGeometry(rw, 0.1, 1.2); r.rotateX(s2 * pitch); r.translate(0, wy + wh + 0.33, -0.28 + s2 * 0.5);
+    parts.push(paint(r, roofHex, 0.05));
+    const f = new THREE.BoxGeometry(rw + 0.02, 0.05, 0.06); f.translate(0, wy + wh + 0.02, -0.28 + s2 * 1.0); parts.push(paint(f, trim));
+    for (let i = 0; i < 4; i++) { const l = new THREE.BoxGeometry(rw + 0.01, 0.03, 0.04); l.translate(0, 0.065, -0.45 + i * 0.3); l.rotateX(s2 * pitch); l.translate(0, wy + wh + 0.33, -0.28 + s2 * 0.5); parts.push(paint(l, roofHex === 0xD9533B ? 0xB2432F : 0x245A5E)); }
+  }
+  B(rw + 0.05, 0.09, 0.12, 0, wy + wh + 0.7, -0.28, trim);
+  const gable = new THREE.BufferGeometry(), gp = [];
+  for (const sx of [-0.95, 0.95]) gp.push(sx, wy + wh, -0.85, sx, wy + wh, 0.29, sx, wy + wh + 0.62, -0.28, sx, wy + wh, 0.29, sx, wy + wh, -0.85, sx, wy + wh + 0.62, -0.28);
+  gable.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); parts.push(paint(gable, 0xC98F5A));
+  for (const sx of [-0.97, 0.97]) for (let i = 0; i < 3; i++) B(0.02, 0.22, 0.04, sx, wy + wh + 0.2, -0.42 + i * 0.14, dark);
+  return merge(parts);
+}
+export function fenceGeo(len = 2.4) {
+  const parts = [], n = Math.round(len / 0.4);
+  for (let i = 0; i <= n; i++) parts.push(paint(T(new THREE.BoxGeometry(0.1, 0.42, 0.1), -len / 2 + i * (len / n), 0.21, 0), 0xEFE6D2));
+  for (const y of [0.16, 0.32]) parts.push(paint(T(new THREE.BoxGeometry(len, 0.06, 0.05), 0, y, 0.06), 0xC9794A));
+  return merge(parts);
+}
+export function lampGeo() {
   const parts = [];
-  const legH = 0.8;
-  for (const [x, z] of [[-0.9, -0.65], [0.9, -0.65], [-0.9, 0.65], [0.9, 0.65], [0, -0.65], [0, 0.65]])
-    parts.push(paint(T(new THREE.BoxGeometry(0.14, legH, 0.14), x, legH / 2, z), 0x5B3B22));
-  parts.push(paint(T(new THREE.BoxGeometry(2.3, 0.12, 1.7), 0, legH + 0.06, 0), 0x7B5634));
-  parts.push(paint(T(new THREE.BoxGeometry(2.0, 1.0, 1.4), 0, legH + 0.62, 0), 0xB8885A, 0.1));
-  parts.push(paint(T(new THREE.BoxGeometry(0.45, 0.6, 0.05), 0.4, legH + 0.45, 0.71), 0x4A2E1A));
-  parts.push(paint(T(new THREE.BoxGeometry(0.35, 0.3, 0.05), -0.5, legH + 0.75, 0.71), 0x3A2614));
-  // roof: two slanted slabs
-  const r1 = new THREE.BoxGeometry(2.7, 0.1, 1.15); r1.rotateX(0.62); r1.translate(0, legH + 1.42, 0.42);
-  const r2 = new THREE.BoxGeometry(2.7, 0.1, 1.15); r2.rotateX(-0.62); r2.translate(0, legH + 1.42, -0.42);
-  parts.push(paint(r1, roofHex, 0.12), paint(r2, roofHex, 0.12));
-  const gable = new THREE.BufferGeometry();
-  const gp = [];
-  for (const sx of [-1.0, 1.0]) gp.push(sx, legH + 1.12, -0.7, sx, legH + 1.12, 0.7, sx, legH + 1.78, 0);
-  gable.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
-  parts.push(paint(gable, 0x9A6E44));
-  parts.push(paint(T(new THREE.BoxGeometry(2.8, 0.12, 0.14), 0, legH + 1.82, 0), 0x4A2E1A));
-  // ladder
-  const lad = new THREE.BoxGeometry(0.5, 0.06, 0.9); lad.rotateX(-0.9); lad.translate(-0.4, legH * 0.45, 1.15);
-  parts.push(paint(lad, 0x6B4A2E));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.12, 0.16, 0.18, 8), 0, 0.09, 0), 0x22404A));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.045, 0.05, 1.5, 8), 0, 0.9, 0), 0x22404A));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.13, 0.1, 0.26, 8), 0, 1.75, 0), 0xFFD86B));
+  parts.push(paint(T(new THREE.ConeGeometry(0.2, 0.16, 8), 0, 1.96, 0), 0x22404A));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8), 0, 1.62, 0), 0x22404A));
+  return merge(parts);
+}
+export function potGeo() {
+  const parts = [paint(T(new THREE.CylinderGeometry(0.16, 0.12, 0.24, 8), 0, 0.12, 0), 0xC8643C)];
+  parts.push(paint(T(new THREE.IcosahedronGeometry(0.2, 0), 0, 0.36, 0), 0x5DB04B, 0.1));
+  return merge(parts);
+}
+export function sailboatGeo() {
+  const parts = [];
+  const shape = new THREE.Shape(); shape.moveTo(-1.5, -0.55); shape.lineTo(1.2, -0.55); shape.lineTo(2.0, 0); shape.lineTo(1.2, 0.55); shape.lineTo(-1.5, 0.55); shape.lineTo(-1.6, 0); shape.closePath();
+  const hull = new THREE.ExtrudeGeometry(shape, { depth: 0.5, bevelEnabled: false }); hull.rotateX(-Math.PI / 2); hull.translate(0, -0.25, 0);
+  const p = hull.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < 0) { p.setX(i, p.getX(i) * 0.86); p.setZ(i, p.getZ(i) * 0.7); }
+  parts.push(paint(hull, 0xD9533B));
+  const deck = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false }); deck.rotateX(-Math.PI / 2); deck.scale(0.97, 1, 0.92); deck.translate(0, 0.25, 0);
+  parts.push(paint(deck, 0xE2A867));
+  parts.push(paint(T(new THREE.BoxGeometry(3.6, 0.07, 1.16), 0.05, 0.12, 0), 0xF3E6CF));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.05, 0.06, 3.4, 6), 0.1, 1.95, 0), 0x6B4026));
+  const tri = (pts, c) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); parts.push(paint(g, c)); };
+  tri([0.1, 0.55, 0, 0.1, 3.55, 0, -1.55, 0.55, 0], 0xF1E3D0);
+  tri([0.16, 0.6, 0, 1.75, 0.45, 0, 0.16, 3.2, 0], 0xF2B84B);
+  parts.push(paint(T(new THREE.BoxGeometry(0.45, 0.28, 0.02), 0.32, 3.55, 0), 0xD9533B));
   return merge(parts);
 }
 
