@@ -2,10 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import * as PP from 'postprocessing';
+import { ic } from './icons.js';
 import { rng } from './noise.js';
 import * as W from './world.js';
 import { getTheme } from './themes.js';
@@ -17,15 +15,16 @@ const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
 const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel'];
-let STYLE = 'matte'; // style locked to Matte
+let STYLE = params.get('style') || 'matte'; // default Matte; ?style= previews other looks
 if (!STYLES.includes(STYLE)) STYLE = 'matte';
-const MATTE = STYLE === 'matte';
+const MATTE = STYLE === 'matte' || STYLE === 'kartun' || STYLE === 'miniatur'; // all previews share the matte ground and palette
 const TOON_GLSL = STYLE === 'kartun' ? `
   { float dl = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
     float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
     float sh = dl / al;
     if (sh > 0.04) { float q = sh < 0.7 ? 0.45 : sh < 2.0 ? 1.45 : 2.6; reflectedLight.directDiffuse *= q / sh; } }` : '';
-const SMOOTH = STYLE === 'halus' || STYLE === 'ceria', GLOSSY = STYLE === 'ceria', VOXEL = STYLE === 'voxel', BLOCKY = STYLE === 'blok' || VOXEL;
+const COZY = params.get('style') === 'cozy'; // trial: soft cozy look on top of the matte palette
+const SMOOTH = STYLE === 'halus' || STYLE === 'ceria' || COZY, GLOSSY = STYLE === 'ceria', VOXEL = STYLE === 'voxel', BLOCKY = STYLE === 'blok' || VOXEL;
 const PIX = (v) => VOXEL ? `\n{ vec3 pq = floor(${v} * 6.0 + 0.001); float pn = fract(sin(dot(pq, vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.84 + 0.3 * pn; }` : '';
 const isMobile = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 let quality = isMobile ? 1 : 2;
@@ -501,9 +500,9 @@ for (let k = 0; k < 6000; k++) {
 }
 const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: GLOSSY ? 0.28 : 0.9 })) : propMat;
 const MPINE = [0x4F8A4A, 0x58944F, 0x62A057];
-const TG = MATTE ? ((v) => P.pineGeo(v ? [0x467F45, 0x4F8A4A, 0x58944F] : MPINE)) : BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
+const TG = COZY ? P.treeGeoSmooth : MATTE ? ((v) => P.pineGeo(v ? [0x467F45, 0x4F8A4A, 0x58944F] : MPINE)) : BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
 instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true);
-instanced(P.pineGeo(MATTE ? MPINE : undefined), pines, propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
+instanced(COZY ? P.treeGeoSmooth(1) : P.pineGeo(MATTE ? MPINE : undefined), pines, COZY ? softMat : propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
 if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   const tufts = [], stumps = [], carts = [];
@@ -703,13 +702,18 @@ for (const [rx, rz, sp, a0] of [[80, 64, 0.02, 0], [80, 64, 0.02, 3.2], [92, 72,
 }
 
 // ---------------------------------------------------------------- post
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
-composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.45, 0.6, 3.2);
-composer.addPass(bloom); composer.addPass(new OutputPass());
+// pmndrs/postprocessing: one merged effect pass (bloom for skills/auras/fire, outline on the selected unit, soft vignette, tone mapping)
+const composer = new PP.EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: isMobile ? 0 : 4 });
+composer.addPass(new PP.RenderPass(scene, camera));
+const bloomFx = new PP.BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.05, luminanceSmoothing: 0.2, intensity: 0.7, radius: 0.6 });
+const outlineFx = new PP.OutlineEffect(scene, camera, { edgeStrength: 4, pulseSpeed: 0.35, visibleEdgeColor: 0xFFE7A0, hiddenEdgeColor: 0x9a7a2a, blur: true, xRay: true, multisampling: 0 });
+const vignetteFx = new PP.VignetteEffect({ darkness: 0.38, offset: 0.32 });
+const toneFx = new PP.ToneMappingEffect({ mode: PP.ToneMappingMode.NEUTRAL });
+const extraFx = STYLE === 'miniatur' ? [new PP.TiltShiftEffect({ focusArea: 0.55, feather: 0.25, kernelSize: PP.KernelSize.MEDIUM })] : [];
+composer.addPass(new PP.EffectPass(camera, bloomFx, outlineFx, ...extraFx, vignetteFx, toneFx));
 function applyQuality() {
   const dpr = quality === 2 ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);
-  renderer.setPixelRatio(dpr); composer.setPixelRatio(dpr);
+  renderer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
   const ms = quality === 2 ? 4096 : 2048; sun.shadow.mapSize.set(ms, ms);
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
 }
@@ -720,11 +724,12 @@ addEventListener('resize', () => {
 
 // ---------------------------------------------------------------- UI basics
 const $ = (id) => document.getElementById(id);
+$('btn-menu').innerHTML = ic('hamburger-menu'); $('btn-zoom').innerHTML = ic('magnifying-glass'); $('btn-end').innerHTML = ic('hourglass') + '<span style="font:900 13px system-ui;margin-left:4px">▶</span>';
 $('btn-menu').onclick = (e) => { e.stopPropagation(); $('menu').classList.toggle('on'); };
 $('menu').appendChild($('btn-anim'));
 $('btn-grid').onclick = (e) => { gridU.uGridOn.value = gridU.uGridOn.value ? 0 : 1; e.currentTarget.classList.toggle('off', !gridU.uGridOn.value); };
 $('btn-home').onclick = () => game.flyTo(homeView());
-$('btn-zoom').onclick = (e) => { e.stopPropagation(); camZoom = camZoom === 'jauh' ? 'dekat' : 'jauh'; e.currentTarget.textContent = camZoom === 'jauh' ? '🔍' : '🔭'; e.currentTarget.dataset.tip = camZoom === 'jauh' ? 'Kamera agak dekat. Ketuk untuk lebih dekat.' : 'Kamera dekat. Ketuk untuk agak menjauh.';
+$('btn-zoom').onclick = (e) => { e.stopPropagation(); camZoom = camZoom === 'jauh' ? 'dekat' : 'jauh'; e.currentTarget.innerHTML = ic(camZoom === 'jauh' ? 'magnifying-glass' : 'magnifying-glass', camZoom === 'jauh' ? '' : 'y'); e.currentTarget.dataset.tip = camZoom === 'jauh' ? 'Kamera agak dekat. Ketuk untuk lebih dekat.' : 'Kamera dekat. Ketuk untuk agak menjauh.';
   const off = new THREE.Vector3().subVectors(camera.position, controls.target).setLength((innerHeight > innerWidth ? 1.5 : 1) * CAM_ZOOM[camZoom]); game.flyTo({ pos: controls.target.clone().add(off), target: controls.target.clone() }, 0.4); };
 $('btn-q').onclick = (e) => { quality = quality === 2 ? 1 : 2; applyQuality(); e.currentTarget.textContent = quality === 2 ? 'HD' : 'SD'; };
 
@@ -732,7 +737,7 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { matte: 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
   if (MATTE) { // softer late-afternoon light, gentle shadows
@@ -745,7 +750,7 @@ setTime('sore');
   if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
   if (VOXEL) { hemi.intensity *= 1.5; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.95; }); }
   else if (BLOCKY) { hemi.intensity *= 1.6; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.38; m.metalness = 0; }); }
-  if (STYLE === 'miniatur') {
+  if (STYLE === 'miniatur' && false) {
     for (const side of ['top', 'bottom']) {
       const d = document.createElement('div');
       d.style.cssText = `position:fixed;left:0;right:0;${side}:0;height:40%;pointer-events:none;z-index:1;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);` +
@@ -756,13 +761,15 @@ setTime('sore');
   }
   const NAMES = { matte: 'Matte', lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria', voxel: 'Voxel' };
   const b = document.getElementById('btn-style');
-  if (b) { b.textContent = 'Gaya: ' + NAMES[STYLE]; b.onclick = () => { const n = STYLES[(STYLES.indexOf(STYLE) + 1) % STYLES.length]; try { localStorage.setItem('pw_style', n); } catch (e) {} const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
+  if (b) { const LOOKS = ['matte', 'cozy', 'kartun', 'miniatur'], LN = { matte: 'Lowpoly', cozy: 'Cozy halus', kartun: 'Kartun cel-shading', miniatur: 'Miniatur diorama' }; const cur = params.get('style') && LOOKS.includes(params.get('style')) ? params.get('style') : 'matte';
+    b.textContent = '🎨'; b.dataset.tip = '<b>Gaya visual: ' + LN[cur] + '</b>Ketuk untuk mencoba gaya berikutnya (halaman dimuat ulang).';
+    b.onclick = () => { const n = LOOKS[(LOOKS.indexOf(cur) + 1) % LOOKS.length]; const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
 }
 applyQuality(); frameDefault();
 if (params.get('cam')) { const [x, y, z, tx, ty, tz] = params.get('cam').split(',').map(Number); controls.target.set(tx, ty, tz); camera.position.set(x, y, z); controls.update(); }
 
 if (params.get('noterrain')) terrain.visible = false;
-const ctx = { forts, flagTex, flagURL, flagMats, makeBanner, setDusk, TEAM_HEX, THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, fogTex, gridU, W, R, params, homeView, smokeTex, isMobile };
+const ctx = { outlineFx, forts, flagTex, flagURL, flagMats, makeBanner, setDusk, TEAM_HEX, THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, fogTex, gridU, W, R, params, homeView, smokeTex, isMobile };
 // map theme hook (layout and rules stay fixed)
 const theme = getTheme(params);
 if (theme.grade) renderer.domElement.style.filter = theme.grade;

@@ -159,6 +159,11 @@
   #mystats{display:flex;gap:4px;flex-wrap:wrap;max-width:168px}
   #mystats .st{font:800 12px system-ui;color:#fff;padding:2px 8px;border-radius:10px;background:rgba(14,20,32,.82);border:1px solid rgba(233,196,106,.6)}
   #actions:empty{display:none!important}
+  svg.gi{width:1.15em;height:1.15em;vertical-align:-0.2em;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6))}
+  svg.gi.y{color:#FFD84A} svg.gi.g{color:#F5B83D}
+  .ib svg.gi,.ab svg.gi,#btn-menu svg.gi,#btn-zoom svg.gi,#btn-end svg.gi{width:24px;height:24px;color:#FFE7A0}
+  .skb.atk i svg.gi{width:40px;height:40px;color:#fff}
+  .skb.ult i svg.gi{width:34px;height:34px;color:#FFE7A0}
   #minimap{position:static!important;inset:auto!important}
   #unitcard{display:flex!important;align-items:center;gap:6px!important;min-width:0!important;padding:6px 10px!important;border-radius:28px!important;top:auto!important;bottom:max(10px,env(safe-area-inset-bottom))!important;left:max(10px,env(safe-area-inset-left))!important;max-width:none!important}
   #unitcard .slot{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font-size:24px;background:radial-gradient(circle at 50% 35%,#3c4a63,#1a2234);border:2px solid #E9C46A;box-shadow:inset 0 0 10px rgba(255,220,150,.25)}
@@ -192,6 +197,7 @@
 <div class="tools" id="menu">
   <button id="btn-grid" data-tip="Garis petak: tampilkan atau sembunyikan">▦</button>
   <button id="btn-q" data-tip="Kualitas grafis: HD atau Hemat baterai">HD</button>
+  <button id="btn-style">🎨</button>
   <button id="btn-home" data-tip="Kembalikan kamera ke pandangan pulau">⌖</button>
 </div>
 <div id="hud">
