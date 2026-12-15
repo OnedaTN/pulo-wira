@@ -47,6 +47,6 @@ export const TERRAIN = {
   B: { name: 'Jembatan', cost: 1, def: 0 },
   D: { name: 'Desa', cost: 1, def: 0.15 },
   F: { name: 'Benteng', cost: 1, def: 0.3 },
-  R: { name: 'Dalan', cost: 0.5, def: 0 },
+  R: { name: 'Dalan', cost: 1, def: 0 },
   T: { name: 'Sawah', cost: 2, def: 0 },
 };

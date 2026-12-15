@@ -161,8 +161,18 @@ export function initGame(ctx) {
     unitCard(sel); actionBar(sel);
   }
   function finish(u) { u.acted = true; u.vis.material.color?.setScalar(u.T.model ? 1 : 0.62); sel = null; refreshSel(); checkEnd(); }
+  function centerOn(u) {
+    // glide the camera so the selected unit sits in the open middle of the screen, above the bottom menus
+    const [x, z] = W.tileCenter(u.c, u.r); const to = new THREE.Vector3(x, groundY(u.c, u.r), z);
+    const fwd = new THREE.Vector3().subVectors(controls.target, camera.position).setY(0).normalize();
+    to.addScaledVector(fwd, -camera.position.distanceTo(controls.target) * 0.12);
+    const d = to.clone().sub(controls.target); if (d.length() < 0.5) return;
+    const p0 = camera.position.clone(), t0 = controls.target.clone();
+    tween(0.45, (k) => { const e = ease(k); controls.target.copy(t0).addScaledVector(d, e); camera.position.copy(p0).addScaledVector(d, e); });
+  }
   function select(u) {
     sel = u; action = 'atk';
+    if (u.team === 'blue' && state === 'player') centerOn(u);
     moveSet = u.team === 'blue' && !u.moved && !u.acted && state === 'player' ? reach(u).tiles : [];
     if (u.team !== 'blue') { const r = reach(u).tiles; paint(r, [], u); unitCard(u); actionBar(null); return; }
     refreshSel();

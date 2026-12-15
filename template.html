@@ -76,6 +76,7 @@
   #rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:#1B2433;z-index:30;font:800 18px system-ui}
   #rotate div{max-width:280px}#rotate svg{display:block;margin:0 auto 12px;width:72px;height:72px;animation:rot 2s ease-in-out infinite}@keyframes rot{50%{transform:rotate(-90deg)}}
   #rotate small{display:block;margin-top:8px;color:var(--ink2);font-weight:700;font-size:14px}
+  @media (max-height:430px){#unitcard{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:max(10px,env(safe-area-inset-left));max-width:min(250px,34vw);padding:5px 8px;gap:6px;border-radius:10px}#unitcard img{height:34px;max-width:40px}#unitcard b{font-size:12px}#unitcard small{display:none}#unitcard p{font-size:10px;margin:1px 0 0}#unitcard .bar,#unitcard [class*=hp]{height:4px}#actions{max-width:calc(100vw - 300px);gap:5px}#actions button{min-height:36px;padding:3px 8px!important;font-size:12px}#actions button small{font-size:10px}#btn-anim,#btn-end{height:40px!important;font-size:13px}#turnbox{padding:4px 8px;font-size:12px}.tools button{height:34px;font-size:12px}}
   @media (orientation:portrait) and (max-width:900px){#rotate{display:grid}}
 </style>
 </head>
@@ -93,7 +94,7 @@
   <button id="btn-home">Pusat</button>
 </div>
 <div id="hud">
-  <div id="turnbox"><span id="turninfo">Giliran 1 · Biru</span><small>Ketuk unit biru, petak biru untuk gerak, musuh merah untuk serang</small></div>
+  <div id="turnbox"><span id="turninfo">Giliran 1 · Biru</span><small>Ketuk unit biru, ketuk petak terang untuk melihat jalur, ketuk lagi untuk jalan</small></div>
   <div id="unitcard"></div>
   <div id="rightbar">
     <div id="actions"></div>
