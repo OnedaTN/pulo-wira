@@ -1,18 +1,33 @@
-# Model 3D contoh (Meshy)
+# Model 3D unit (gaya chibi matte)
 
-Contoh untuk dinilai: 2 karakter dan 2 bangunan, dibuat lewat Meshy API lalu dirapikan. Versi 2 memakai gaya pilihan pemilik: lowpoly lembut, permukaan matte, warna kalem, karakter chibi (kepala besar, badan pendek) tapi tidak sekecil prajurit di gambar acuan.
+Semua model bergaya lowpoly lembut, matte, warna kalem, dan chibi. Satuannya meter, kaki berada di y=0, dan model menghadap +Z. Karakter setinggi 1,8 m, sedangkan rumah sekitar 2 kali tinggi karakter.
 
-| File | Isi | Tinggi | Animasi |
+## Daftar model
+
+| File | Unit | Sumber | Animasi |
 |---|---|---|---|
-| `gatotkaca.glb` | Hero Gatotkaca chibi | 1,8 m | `Idle`, `Casual_Walk_inplace` (jalan), `Kung_Fu_Punch` (serang), `Block1` (bertahan), `Hit_Reaction` (kena), `Dead` (gugur) |
-| `bima.glb` | Hero Bima chibi, gada Rujakpolo ikut di-rig ke tangan kanan | 1,8 m | `Idle`, `Slow_Orc_Walk_inplace` (jalan), `Attack` (ayun gada), `Block1`, `Hit_Reaction`, `Dead` |
-| `rumah_panggung.glb` | Rumah kayu panggung beratap sirap | 3,6 m (2× karakter) | - |
-| `gapura_bentar.glb` | Gapura bata merah ala Majapahit | 4,5 m | - |
+| `gatotkaca.glb` | Hero Gatotkaca | Meshy (image-to-3D + rig) | Idle, Walk, Attack, Block, Hit, Death |
+| `bima.glb` | Hero Bima, membawa gada | Meshy | Idle, Walk, Attack, Block, Hit, Death |
+| `anoman.glb` | Hero Anoman (badan putih, ekor, mahkota) | Quaternius `Goblin_Male`, warna diganti, ekor dan mahkota ditambahkan | Idle, Walk, Run, Attack (pukul), Hit, Death, Victory |
+| `arjuna.glb` | Hero Arjuna (hijau-emas, busur, tabung panah, mahkota) | Quaternius `Elf` | sama, Attack = memanah |
+| `prajurit.glb` | Prajurit Bambu Runcing (mahkota kecil, tombak bambu, perisai anyam) | Meshy (meshy-t2.5 + rig) | Idle, Walk, Attack (tusuk), Block, Death |
+| `pemanah.glb` | Pemanah (busur, tabung panah) | Meshy | Idle, Walk, Attack (memanah), Hit, Death |
+| `dukun.glb` | Dukun, penyembuh (blangkon batik, tongkat daun berbunga, kantong jamu) | Meshy | Idle, Walk, Attack, Hit, Death |
+| `resi.glb` | Resi, penyihir (jubah putih-kunyit, tasbih, tongkat emas) | Meshy | Idle, Walk, Attack, Hit, Death |
+| `kebo.glb` | Penunggang Kebo (kerbau + penunggang bertombak) | Meshy, tanpa rig (animasi gerak seluruh badan) | Idle, Walk, Run, Attack (seruduk), Hit, Death |
+| `elang.glb` | Pengintai Elang Jawa berjambul, melayang 1 m di atas tanah | Meshy, tanpa rig | Idle, Walk, Run, Attack (menukik), Hit, Death |
+| `ketapel.glb` | Ketapel Watu | Meshy, tanpa rig | Idle, Walk, Run, Attack (hentak), Hit, Death |
+| `prau.glb` | Prau Perang bercadik, layar perca | Meshy, tanpa rig | Idle/Walk/Run (terayun ombak), Attack, Hit, Death (tenggelam) |
+| `rumah_panggung.glb`, `gapura_bentar.glb` | Bangunan | Meshy | - |
 
-Cara pembuatan:
-- Gambar acuan (`assets/preview/acuan-*.png`): Meshy image-to-image dari lembar karakter (halaman 8 brief) dan gambar gaya pilihan pemilik, karakter dalam A-pose.
-- Gambar acuan → Meshy image-to-3D `meshy-7.5`, remesh ~4.000 segitiga (karakter) / ~5.000 (bangunan).
-- Karakter → rigging Meshy (rangka 24 tulang) → animasi dari pustaka Meshy.
-- Tekstur diperkecil ke 1024 px. Satuan meter, kaki di y=0, menghadap +Z. Rumah = 2× tinggi karakter.
+Nama klip sama di semua unit (`Idle`, `Walk`, `Attack`, `Hit`, `Death`, dan seterusnya), jadi kode game cukup memakai satu peta animasi.
 
-Belum dipasang ke game; peta masih memakai sprite billboard.
+**Warna tim:** model Meshy bertekstur, jadi warna tim sebaiknya ditandai di game (cincin/bendera kecil di bawah unit). Anoman dan Arjuna punya material `Tim`.
+
+## Lisensi
+
+Anoman dan Arjuna (sementara, sampai dibuat ulang lewat Meshy) memakai paket Quaternius berlisensi **CC0** (domain publik, boleh dipakai komersial tanpa atribusi): *Ultimate Animated Character Pack* dan *Ultimate Animated Animals*. Unit dasar dibuat lewat Meshy dengan akun pemilik (meshy-t2.5, ~4–6 ribu segitiga). Unit yang tidak bisa di-rig (kebo, elang, ketapel, prau) dianimasikan lewat node `Badan` (gerak seluruh badan) di `tools/model-builder/wrap.html`.
+
+## Membuat ulang
+
+Skrip ada di `tools/model-builder/`. `units.js` berisi aksesori, `build.js` berisi resep tiap unit (model dasar, palet warna, aksesori per tulang, peta klip), `extra.js` berisi elang, ketapel, dan prau. Sajikan folder berisi skrip itu bersama `three/` (dari `node_modules/three`), `q/` (folder glTF Quaternius Character), dan `a/` (folder glTF Quaternius Animals). Setelah itu jalankan `node bexp.js <folder-keluaran> prajurit pemanah ...`, yang membuka `bview.html?export=1&u=<unit>` lewat Playwright.

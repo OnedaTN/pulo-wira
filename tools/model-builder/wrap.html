@@ -1,0 +1,42 @@
+<!doctype html><html><body>
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+const q=new URLSearchParams(location.search); const kind=q.get('k'); const H=+q.get('h'); const fly=+(q.get('fly')||0);
+const gl=await new GLTFLoader().loadAsync(q.get('m')); const m=gl.scene;
+m.traverse(n=>{if(n.isMesh){n.material.roughness=1;n.material.metalness=0;}});
+const b=new THREE.Box3().setFromObject(m); const s=H/(b.max.y-b.min.y); m.scale.setScalar(s);
+const b2=new THREE.Box3().setFromObject(m); const c=b2.getCenter(new THREE.Vector3()); m.position.set(-c.x,-b2.min.y,-c.z);
+const root=new THREE.Group(); root.name=q.get('name'); const body=new THREE.Group(); body.name='Badan'; body.position.y=fly; root.add(body); body.add(m);
+const Q=(x,y,z)=>new THREE.Quaternion().setFromEuler(new THREE.Euler(x,y,z)).toArray();
+const qt=(t,e)=>new THREE.QuaternionKeyframeTrack('Badan.quaternion',t,e.flatMap(v=>Q(...v)));
+const vt=(t,v)=>new THREE.VectorKeyframeTrack('Badan.position',t,v.map(p=>[p[0],p[1]+fly,p[2]]).flat());
+const sc=(t,v)=>new THREE.VectorKeyframeTrack('Badan.scale',t,v.flatMap(k=>[k[0],k[1],k[0]]));
+const C=(n,d,tr)=>new THREE.AnimationClip(n,d,tr);
+let A;
+if(kind==='kebo') A=[C('Idle',2,[sc([0,1,2],[[1,1],[1.015,0.99],[1,1]])]),
+  C('Walk',0.8,[vt([0,0.2,0.4,0.6,0.8],[[0,0,0],[0,0.06,0],[0,0,0],[0,0.06,0],[0,0,0]]),qt([0,0.2,0.4,0.6,0.8],[[0,0,0],[0.03,0,0.02],[0,0,0],[0.03,0,-0.02],[0,0,0]])]),
+  C('Attack',1.0,[vt([0,0.3,0.5,0.7,1],[[0,0,0],[0,0,-0.3],[0,0.1,0.9],[0,0,0.7],[0,0,0]]),qt([0,0.3,0.5,0.7,1],[[0,0,0],[-0.08,0,0],[0.18,0,0],[0.05,0,0],[0,0,0]])]),
+  C('Hit',0.5,[vt([0,0.1,0.3,0.5],[[0,0,0],[0,0,-0.2],[0,0,0.05],[0,0,0]]),qt([0,0.1,0.3,0.5],[[0,0,0],[-0.08,0,0.05],[0.03,0,-0.03],[0,0,0]])]),
+  C('Death',1.5,[qt([0,1,1.5],[[0,0,0],[0,0,1.45],[0,0,1.5]]),vt([0,1,1.5],[[0,0,0],[0.5,0,0],[0.5,-0.05,0]])])];
+if(kind==='ketapel') A=[C('Idle',1,[qt([0,1],[[0,0,0],[0,0,0]])]),
+  C('Walk',0.8,[vt([0,0.2,0.4,0.6,0.8],[[0,0,0],[0,0.03,0],[0,0,0],[0,0.03,0],[0,0,0]]),qt([0,0.4,0.8],[[0,0,0.02],[0,0,-0.02],[0,0,0.02]])]),
+  C('Attack',1.0,[qt([0,0.3,0.45,0.7,1],[[0,0,0],[-0.1,0,0],[0.15,0,0],[-0.03,0,0],[0,0,0]]),vt([0,0.45,0.7,1],[[0,0,0],[0,0.05,-0.2],[0,0,-0.1],[0,0,0]])]),
+  C('Hit',0.5,[qt([0,0.1,0.3,0.5],[[0,0,0],[0,0,0.08],[0,0,-0.05],[0,0,0]])]),
+  C('Death',1.2,[qt([0,0.8,1.2],[[0,0,0],[0.2,0,0.6],[0.2,0,0.65]]),vt([0,0.8,1.2],[[0,0,0],[0,-0.2,0],[0,-0.25,0]])])];
+if(kind==='prau') A=[C('Idle',3,[qt([0,0.75,1.5,2.25,3],[[0,0,0],[0.02,0,0.04],[0,0,0],[-0.02,0,-0.04],[0,0,0]]),vt([0,1.5,3],[[0,0,0],[0,0.05,0],[0,0,0]])]),
+  C('Walk',1.6,[qt([0,0.4,0.8,1.2,1.6],[[0,0,0],[0.05,0,0.06],[0,0,0],[-0.05,0,-0.06],[0,0,0]]),vt([0,0.8,1.6],[[0,0,0],[0,0.08,0],[0,0,0]])]),
+  C('Attack',1,[qt([0,0.3,0.6,1],[[0,0,0],[-0.12,0,0],[0.05,0,0],[0,0,0]])]),
+  C('Hit',0.5,[qt([0,0.1,0.3,0.5],[[0,0,0],[0,0,0.15],[0,0,-0.08],[0,0,0]])]),
+  C('Death',2,[qt([0,2],[[0,0,0],[0.3,0,0.6]]),vt([0,2],[[0,0,0],[0,-1.5,0]])])];
+if(kind==='elang') A=[C('Idle',1.2,[vt([0,0.6,1.2],[[0,0,0],[0,0.12,0],[0,0,0]]),sc([0,0.3,0.6,0.9,1.2],[[1,1],[1.04,0.97],[1,1],[1.04,0.97],[1,1]])]),
+  C('Walk',0.6,[vt([0,0.3,0.6],[[0,0,0],[0,0.15,0],[0,0,0]]),qt([0,0.6],[[0.25,0,0],[0.25,0,0]])]),
+  C('Attack',1.0,[vt([0,0.35,0.55,1],[[0,0,0],[0,-fly+0.3,0.8],[0,-fly+0.4,0.6],[0,0,0]]),qt([0,0.35,0.55,1],[[0,0,0],[0.8,0,0],[0.4,0,0],[0,0,0]])]),
+  C('Hit',0.5,[qt([0,0.1,0.25,0.5],[[0,0,0],[-0.3,0,0.3],[0.1,0,-0.2],[0,0,0]])]),
+  C('Death',1.2,[vt([0,0.9,1.2],[[0,0,0],[0,-fly,0],[0,-fly,0]]),qt([0,0.9,1.2],[[0,0,0],[0.3,0,1.4],[0.3,0,1.57]])])];
+A.push(A[1].clone()); A[A.length-1].name='Run';
+const buf=await new GLTFExporter().parseAsync(root,{binary:true,animations:A,maxTextureSize:1024});
+window.OUT=Array.from(new Uint8Array(buf)); document.title='ok';
+</script></body></html>
