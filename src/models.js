@@ -12,7 +12,7 @@ const loader = new GLTFLoader(), cache = {};
 export const hasModel = (type) => !off && !!FILE[type];
 export function loadModel(type) {
   const f = FILE[type];
-  if (!cache[f]) cache[f] = loader.loadAsync(`assets/models/${f}.glb`).then((g) => {
+  if (!cache[f]) cache[f] = loader.loadAsync(`assets/models/${f}.json`).then((g) => {
     g.scene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(g.scene, true);
     return { scene: g.scene, clips: g.animations, h: Math.max(0.1, box.max.y - box.min.y), y0: box.min.y };
