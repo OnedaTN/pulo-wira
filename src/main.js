@@ -9,6 +9,7 @@ import * as W from './world.js';
 import { getTheme } from './themes.js';
 import * as P from './props.js';
 import { initGame } from './game.js';
+import { N8AOPostPass } from 'n8ao'; // ambient occlusion: soft contact shading under houses, trees and in the grass
 
 const PW = (window.PW = {});
 const R = rng(20261215);
@@ -301,9 +302,9 @@ const GRID_GLSL = `
       vec2 q = abs(l) - 0.3; float plaza = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.06;
       if (rt.g > 0.1) sdf = min(sdf, plaza);
       vec3 roadC = rt.g > 0.7 ? vec3(0.80, 0.68, 0.45) : rt.g > 0.3 ? vec3(0.62, 0.60, 0.56) : ${PADANG ? 'vec3(0.47, 0.35, 0.25)' : 'vec3(0.78, 0.60, 0.36)'};
-      float edge = 1.0 - smoothstep(-aa, aa, sdf);
+      float edge = 1.0 - smoothstep(-aa, aa, sdf);${PADANG ? `\n      edge = 1.0 - smoothstep(-0.07, 0.05, sdf + (fnoise(g * 7.0) - 0.5) * 0.09);` : ''}
       float border = (1.0 - smoothstep(-aa, aa, sdf - 0.035)) - edge;
-      base = mix(base, base * 0.82, border * 0.6);
+      base = mix(base, base * 0.82, border * ${PADANG ? '0.0' : '0.6'});
       base = mix(base, roadC * (0.97 + 0.03 * sin(g.x * 9.0) * sin(g.y * 7.0)), edge);
     }
     float chk = mod(floor(g.x) + floor(g.y), 2.0);
@@ -330,7 +331,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz; vGlow = glow;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
-    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= vec3(0.42, 0.52, 0.36);\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
+    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= vec3(0.3, 0.4, 0.25);\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
@@ -519,11 +520,19 @@ if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   instanced(P.tuftGeo(), tufts, propMatDS); instanced(P.stumpGeo(), stumps); instanced(P.cartGeo(), carts);
 }
 if (PADANG) { // dense swaying meadow + wild flowers
-  const dense = isMobile ? 38 : 85, clumps = [], flowers = [[], []];
+  const dense = isMobile ? 42 : 90, clumps = [], flowers = [[], []];
+  const rdat = roadTex.image.data;
+  // same road shape as the ground shader (without its wobble): grass grows up to and slightly over the edge so the path sits in the meadow
+  const roadSdf = (c, r, lx, ly) => { const k = (r * W.COLS + c) * 4; if (rdat[k + 3] < 128) return 9; const mk = Math.round(rdat[k] / 17), wR = 0.23;
+    let d = Math.hypot(lx, ly) - wR;
+    if (mk & 1) d = Math.min(d, Math.max(Math.abs(ly) - wR, lx)); if (mk & 2) d = Math.min(d, Math.max(Math.abs(ly) - wR, -lx));
+    if (mk & 4) d = Math.min(d, Math.max(Math.abs(lx) - wR, ly)); if (mk & 8) d = Math.min(d, Math.max(Math.abs(lx) - wR, -ly));
+    if (rdat[k + 1] > 25) { const qx = Math.abs(lx) - 0.3, qy = Math.abs(ly) - 0.3; d = Math.min(d, Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.06); }
+    return d; };
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
-    const t = W.tileAt(c, r); if (!(t === 'S' || t === 'A' || t === 'K')) continue;
+    const t = W.tileAt(c, r); if (!t || !'SAKHRD'.includes(t)) continue;
     const [cx, cz] = W.tileCenter(c, r);
-    for (let k = 0; k < dense; k++) { const x = cx + (R() - 0.5) * W.TILE, z = cz + (R() - 0.5) * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.7 + R() * 0.55 }); }
+    for (let k = 0; k < dense; k++) { const lx = R() - 0.5, ly = R() - 0.5, x = cx + lx * W.TILE, z = cz + ly * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; const sd = roadSdf(c, r, lx, ly); if (sd < -0.015) continue; if (sd < 0.06 && R() < 0.4) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.7 + R() * 0.55 }); }
     if (R() < 0.45) for (let k = 0; k < 3; k++) { const x = cx + (R() - 0.5) * W.TILE, z = cz + (R() - 0.5) * W.TILE; flowers[R() < 0.7 ? 0 : 1].push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6, s: 0.8 + R() * 0.5 }); }
   }
   const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
@@ -740,11 +749,12 @@ for (const [rx, rz, sp, a0] of [[80, 64, 0.02, 0], [80, 64, 0.02, 3.2], [92, 72,
 // pmndrs/postprocessing: one merged effect pass (bloom for skills/auras/fire, outline on the selected unit, soft vignette, tone mapping)
 const composer = new PP.EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: isMobile ? 0 : 4 });
 composer.addPass(new PP.RenderPass(scene, camera));
+if (PADANG) { const ao = new N8AOPostPass(scene, camera, innerWidth, innerHeight); Object.assign(ao.configuration, { aoRadius: 2.2, distanceFalloff: 1.0, intensity: 2.4, color: new THREE.Color(0x1a2410), halfRes: isMobile, gammaCorrection: false }); ao.setQualityMode(isMobile ? 'Performance' : 'Medium'); composer.addPass(ao); }
 const bloomFx = new PP.BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.05, luminanceSmoothing: 0.2, intensity: 0.7, radius: 0.6 });
 const outlineFx = new PP.OutlineEffect(scene, camera, { edgeStrength: 4, pulseSpeed: 0.35, visibleEdgeColor: 0xFFE7A0, hiddenEdgeColor: 0x9a7a2a, blur: true, xRay: true, multisampling: 0 });
 const vignetteFx = new PP.VignetteEffect({ darkness: 0.38, offset: 0.32 });
 const toneFx = new PP.ToneMappingEffect({ mode: PP.ToneMappingMode.NEUTRAL });
-const extraFx = STYLE === 'miniatur' ? [new PP.TiltShiftEffect({ focusArea: 0.55, feather: 0.25, kernelSize: PP.KernelSize.MEDIUM })] : [];
+const extraFx = STYLE === 'miniatur' ? [new PP.TiltShiftEffect({ focusArea: 0.55, feather: 0.25, kernelSize: PP.KernelSize.MEDIUM })] : PADANG && !isMobile ? [new PP.TiltShiftEffect({ focusArea: 0.75, feather: 0.3, kernelSize: PP.KernelSize.SMALL })] : [];
 composer.addPass(new PP.EffectPass(camera, bloomFx, outlineFx, ...extraFx, vignetteFx, toneFx));
 function applyQuality() {
   const dpr = quality === 2 ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);

@@ -499,8 +499,8 @@ export function pineGeoJag(cols = [0x24401F, 0x2F5228, 0x3D6531, 0x4E7A3A]) {
 export function grassClumpGeo() {
   const pos = [], col = [], nor = [];
   const base = new THREE.Color(0x22341A), tip = new THREE.Color(0x98A458);
-  for (let b = 0; b < 7; b++) {
-    const a = b * 2.4 + 0.3, ox = Math.cos(a * 1.7) * 0.26, oz = Math.sin(a * 1.3) * 0.26;
+  for (let b = 0; b < 8; b++) {
+    const a = b * 2.4 + 0.3, ox = Math.cos(a * 1.7) * 0.34, oz = Math.sin(a * 1.3) * 0.34;
     const h = 0.26 + (b % 3) * 0.07, w = 0.045, lean = 0.1 + (b % 2) * 0.07;
     const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
     const P = (t, side) => [ox + px * w * side * (1 - t) + dx * lean * t * t, h * t, oz + pz * w * side * (1 - t) + dz * lean * t * t];
