@@ -43,7 +43,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 // strategy-game controls: one finger / left mouse drags the map, two fingers pinch-zoom + twist, right mouse rotates
 controls.enableDamping = true; controls.dampingFactor = 0.14;
 controls.rotateSpeed = 0.35; controls.zoomSpeed = 0.7; controls.panSpeed = 1.0;
-controls.minDistance = 12; controls.maxDistance = 380;
+controls.minDistance = 7; controls.maxDistance = 380;
 controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.1;
 controls.screenSpacePanning = false; controls.zoomToCursor = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
@@ -72,7 +72,8 @@ controls.touches = { ONE: THREE.TOUCH.PAN, TWO: -1 }; // two fingers handled bel
 controls.addEventListener('change', () => {
   const t = controls.target, lim = (v, a, b) => Math.min(b, Math.max(a, v));
   const nx = lim(t.x, W.X0, W.X0 + W.COLS * W.TILE), nz = lim(t.z, W.Z0, W.Z0 + W.ROWS * W.TILE);
-  if (nx !== t.x || nz !== t.z || t.y !== 0) { const d = new THREE.Vector3(nx - t.x, -t.y, nz - t.z); t.add(d); camera.position.add(d); }
+  const ny = lim(t.y, 0, 9); // target may rise to unit height (close-up battles), never below the sea
+  if (nx !== t.x || nz !== t.z || ny !== t.y) { const d = new THREE.Vector3(nx - t.x, ny - t.y, nz - t.z); t.add(d); camera.position.add(d); }
 });
 const HOME = new THREE.Vector3(W.AXIS, 0, W.FZ);
 function homeView() {
@@ -649,7 +650,7 @@ addEventListener('resize', () => {
 const $ = (id) => document.getElementById(id);
 $('btn-grid').onclick = (e) => { gridU.uGridOn.value = gridU.uGridOn.value ? 0 : 1; e.currentTarget.classList.toggle('off', !gridU.uGridOn.value); };
 $('btn-home').onclick = () => game.flyTo(homeView());
-$('btn-q').onclick = (e) => { quality = quality === 2 ? 1 : 2; applyQuality(); e.currentTarget.textContent = quality === 2 ? 'HD' : 'Hemat'; };
+$('btn-q').onclick = (e) => { quality = quality === 2 ? 1 : 2; applyQuality(); e.currentTarget.textContent = quality === 2 ? 'HD' : 'SD'; };
 
 setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
@@ -687,7 +688,7 @@ if (params.get('cam')) { const [x, y, z, tx, ty, tz] = params.get('cam').split('
 if (params.get('noterrain')) terrain.visible = false;
 const ctx = { THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, fogTex, gridU, W, R, params, homeView, smokeTex, isMobile };
 const game = initGame(ctx);
-PW.game = game; PW.camera = camera; PW.controls = controls;
+PW.game = game; PW.camera = camera; PW.controls = controls; PW.THREE = THREE; PW.scene = scene;
 
 let occT = 0, occKey = ''; const shrunk = new Set(); const _m4 = new THREE.Matrix4(), _sc = new THREE.Matrix4().makeScale(0.3, 0.3, 0.3);
 function updateOcclusion() {
@@ -741,7 +742,7 @@ function loop() {
   if (!fpsChecked && !params.get('q') && t > 1) { fpsAcc += dt; fpsN++; if (t > 3) { fpsChecked = true; PW.fps = fpsN / fpsAcc; if (PW.fps < 40 && quality === 2) { quality = 1; applyQuality(); $('btn-q').textContent = 'Hemat'; } } }
   requestAnimationFrame(loop);
 }
-$('btn-q').textContent = quality === 2 ? 'HD' : 'Hemat';
+$('btn-q').textContent = quality === 2 ? 'HD' : 'SD';
 $('loading').remove();
 PW.ready = true;
 loop();

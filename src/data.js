@@ -18,6 +18,13 @@ export const TYPES = {
   resi: { name: 'Resi Pertapa', hp: 20, atk: 10, def: 1, move: 2, range: [1, 2], cost: 120, adv: ['prajurit'], sprite: 'resi', pierce: 0.6,
     note: 'Sihir: mengabaikan 60% DEF lawan',
     skills: [{ n: 'Ajian Geni', cd: 2, bonus: 4, anim: 'proj' }, { n: 'Sabda Petir', cd: 3, bonus: 3, anim: 'rain', area: 3, noCounter: true }] },
+  // late-game pair (from turn 8, max 1 each): the sky dragon and its counter
+  basuki: { name: 'Naga Basuki', hp: 60, atk: 14, def: 4, move: 4, range: [1, 1], cost: 230, adv: [], icon: '🐉', model: 'naga', mscale: 0.42, mh: 1.6, fly: true, sky: true, unlock: 8, max: 1,
+    note: 'Terbang tinggi: tidak bisa diserang dari darat kecuali oleh Arca Watu. Pemanah dan Ketapel hanya memberi 30% damage. Tidak bisa merebut desa.',
+    skills: [{ n: 'Sembur Api Basuki', cd: 2, bonus: 5, anim: 'wave' }, { n: 'Amukan Langit', cd: 4, bonus: 8, anim: 'spin', noCounter: true }] },
+  arca: { name: 'Arca Watu', hp: 72, atk: 12, def: 8, move: 2, range: [1, 3], cost: 250, adv: [], icon: '🗿', model: 'golem', mscale: 0.4, mh: 1.9, antiAir: true, unlock: 8, max: 1,
+    note: 'Penangkal Naga Basuki: lemparan batunya memberi damage 2× ke unit terbang tinggi, tapi hanya 70% ke unit darat.',
+    skills: [{ n: 'Lempar Watu', cd: 2, bonus: 4, anim: 'proj' }, { n: 'Watu Gunung', cd: 3, bonus: 6, anim: 'rain', area: 4 }] },
   elang: { name: 'Elang Jawa', hp: 16, atk: 7, def: 1, move: 5, range: [1, 1], cost: 100, adv: [], sprite: 'elang', fly: true, scout: true, sight: 8, radar: 8, radarCd: 3,
     note: 'Pengintai udara: hanya bisa melawan sesama burung. Burung lawan baru terlihat lewat Scan Radar. Maks 3.',
     skills: [{ n: 'Cakar Elang', cd: 2, bonus: 4, anim: 'lunge' }, { n: 'Patuk Kilat', cd: 3, bonus: 6, anim: 'lunge', noCounter: true }] },
@@ -42,6 +49,8 @@ export const TYPES = {
     skills: [{ n: 'Sembur Monster', cd: 3, bonus: 6, anim: 'wave', area: 4 }, { n: 'Tsunami Monster', cd: 4, bonus: 4, anim: 'wave', push: true, noCounter: true }] },
 };
 export const HEROES = ['gatotkaca', 'anoman', 'arjuna', 'bima'];
+// heroes that can be picked right now (Anoman and Arjuna come back once their 3D models are redone)
+export const PICKABLE = ['gatotkaca', 'bima'];
 
 // Terrain (Bab 4). def = pertahanan bonus, cost = biaya gerak.
 // 'G' (kawah gunung) is a preview proposal: only flyers may enter.

@@ -2,8 +2,9 @@
 import SPR from './sprites.js';
 import { addUnitArt } from './unitart.js';
 addUnitArt(SPR);
-import { TYPES, HEROES, TERRAIN } from './data.js';
+import { TYPES, PICKABLE as HEROES, TERRAIN } from './data.js';
 import * as P from './props.js';
+import * as M from './models.js';
 
 export function initGame(ctx) {
   const { THREE, scene, camera, controls, terrain, tileTex, gridU, W, params } = ctx;
@@ -22,7 +23,7 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ unit visuals
   const units = [];
-  const HEIGHT = { hero: 1.7, unit: 1.5, kebo: 1.6, ketapel: 1.4, kapal: 1.9 }; // ~half a tree, a third of a house
+  const HEIGHT = { hero: 2.05, unit: 1.5, kebo: 1.6, ketapel: 1.4, kapal: 1.9 }; // ~half a tree, a third of a house
   const blobTex = ctx.smokeTex;
   const ringGeo = {
     blue: new THREE.TorusGeometry(0.95, 0.07, 4, 32).rotateX(Math.PI / 2),
@@ -33,18 +34,29 @@ export function initGame(ctx) {
   const lordGeo = { naga: P.nagaGeo(), golem: P.golemGeo(), serpent: P.serpentGeo() };
   const lordMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75 });
 
+  const MANA_MAX = 10, MANA_COST = [3, 6];
+  const hasMana = (u) => !!(u.T.hero || u.type === 'dukun' || u.type === 'resi');
+  function gainMana(u, n) { if (!hasMana(u) || u.dead) return; u.mana = Math.min(MANA_MAX, (u.mana || 0) + n); hpCanvas(u); }
+  const skillReady = (u, i) => hasMana(u) ? (u.mana || 0) >= MANA_COST[i] : !u.cd[i];
+  const TEAM_CSS = { blue: '#2F7DF0', red: '#E04B3F', green: '#2FA84F', purple: '#8E4FD0', neutral: '#9A9A9A' };
   function hpCanvas(u) {
-    const cv = u.hpCv, g = cv.getContext('2d'); const f = Math.max(0, u.hpShown / u.maxHp);
-    g.clearRect(0, 0, 128, 20); g.fillStyle = 'rgba(15,20,30,.85)'; g.beginPath(); g.roundRect(0, 0, 128, 20, 6); g.fill();
-    g.fillStyle = f > 0.5 ? '#4CD964' : f > 0.25 ? '#F5C542' : '#E5432F'; g.beginPath(); g.roundRect(3, 3, 122 * f, 14, 4); g.fill();
+    if (u.mana == null) u.mana = hasMana(u) ? 4 : 0;
+    const cv = u.hpCv, g = cv.getContext('2d'); const f = Math.max(0, u.hpShown / u.maxHp), mm = hasMana(u);
+    g.clearRect(0, 0, 128, 32);
+    g.fillStyle = 'rgba(12,16,24,.88)'; g.beginPath(); g.roundRect(0, 0, 128, mm ? 30 : 20, 5); g.fill();
+    g.fillStyle = TEAM_CSS[u.team] || '#999'; g.beginPath(); g.roundRect(2, 2, 14, 16, 3); g.fill();                 // team strip
+    g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(19, 3, 106, 14);
+    g.fillStyle = u.team === 'blue' ? '#45D35C' : u.team === 'neutral' ? '#E0B341' : '#E5432F'; g.fillRect(19, 3, 106 * f, 14); // own green, foe red
+    g.fillStyle = 'rgba(0,0,0,.35)'; for (let i = 1; i < Math.ceil(u.maxHp / 10); i++) g.fillRect(19 + (106 * i * 10) / u.maxHp, 3, 1, 14); // 10-HP ticks
+    if (mm) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(19, 21, 106, 6); g.fillStyle = '#3AA0FF'; g.fillRect(19, 21, (106 * u.mana) / MANA_MAX, 6); }
     u.hpTex.needsUpdate = true;
   }
   function makeUnit(type, team, c, r) {
     const T = TYPES[type]; const g = new THREE.Group(); scene.add(g);
-    const u = { id: units.length, type, T, team, c, r, hp: T.hp, maxHp: T.hp, hpShown: T.hp, cd: [0, 0], acted: false, moved: false, g, dead: false, bob: Math.random() * 6 };
+    const u = { id: units.length, type, T: T.hero ? { ...T } : T, team, items: [], c, r, hp: T.hp, maxHp: T.hp, hpShown: T.hp, cd: [0, 0], acted: false, moved: false, g, dead: false, bob: Math.random() * 6 };
     if (T.model) {
-      const m = new THREE.Mesh(lordGeo[T.model], lordMat.clone()); m.castShadow = true; m.scale.setScalar({ golem: 0.62, naga: 0.7, serpent: 0.78 }[T.model]);
-      u.vis = m; u.h = { golem: 2.8, naga: 2.5, serpent: 2.8 }[T.model]; u.baseScale = m.scale.x; g.add(m);
+      const m = new THREE.Mesh(lordGeo[T.model], lordMat.clone()); m.castShadow = true; m.scale.setScalar(T.mscale || { golem: 0.62, naga: 0.7, serpent: 0.78 }[T.model]);
+      u.vis = m; u.h = T.mh || { golem: 2.8, naga: 2.5, serpent: 2.8 }[T.model]; u.baseScale = m.scale.x; g.add(m);
     } else {
       const s = SPR[T.sprite]; const h = T.hero ? HEIGHT.hero : (HEIGHT[type] || HEIGHT.unit); const w = h * s.w / s.h;
       const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
@@ -54,12 +66,31 @@ export function initGame(ctx) {
     const blob = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
     blob.position.y = 0.08; g.add(blob); u.blob = blob;
     u.ring = null;
-    u.hpCv = document.createElement('canvas'); u.hpCv.width = 128; u.hpCv.height = 20;
+    u.hpCv = document.createElement('canvas'); u.hpCv.width = 128; u.hpCv.height = 32;
     u.hpTex = new THREE.CanvasTexture(u.hpCv); u.hpTex.colorSpace = THREE.SRGBColorSpace;
     u.hpBar = new THREE.Sprite(new THREE.SpriteMaterial({ map: u.hpTex, depthTest: false, transparent: true }));
-    u.hpBar.scale.set(1.3, 0.21, 1); u.hpBar.renderOrder = 10; u.hpBar.position.y = u.h + 0.4; g.add(u.hpBar); hpCanvas(u);
-    placeAt(u, c, r); units.push(u); return u;
+    u.hpBar.scale.set(1.25, 0.31, 1); u.hpBar.renderOrder = 10; u.hpBar.position.y = u.h + 0.4; g.add(u.hpBar); hpCanvas(u);
+    placeAt(u, c, r); units.push(u);
+    if (!T.model && M.hasModel(type)) M.loadModel(type).then((base) => {
+      if (u.dead) return;
+      const hex = team === 'neutral' ? 0x4A4A4A : { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 }[team];
+      const m = M.instance(base, hex, T.hero ? M.MODEL_H.hero : M.MODEL_H[type] || M.MODEL_H.unit);
+      u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; g.add(u.mdl); u.vis.material.visible = false;
+      u.mixer.addEventListener('finished', (e) => { if (e.action !== u.acts.Death && !u.dead) play(u, 'Idle'); });
+      const [fc, fr] = W.FORTS[team] || [W.MID, W.FOLD_R]; const [cx, cz] = W.tileCenter(W.MID, W.FOLD_R), [px, pz] = W.tileCenter(c, r);
+      u.mdl.rotation.y = Math.atan2(cx - px, cz - pz); play(u, 'Idle');
+      u.mixer.update(Math.random() * 2);
+    }).catch((e) => console.warn('model', type, e));
+    return u;
   }
+  // animation clips on the 3D models (no-ops for sprite units)
+  function play(u, name, once = false) {
+    if (!u.acts) return 0; const a = u.acts[name] || (name === 'Run' ? u.acts.Walk : name === 'Hit' ? u.acts.Block : null); if (!a) return 0;
+    if (u.cur === a && !once) return a.getClip().duration;
+    a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once; a.timeScale = once && animMode === 'fast' ? 1.6 : 1;
+    if (u.cur && u.cur !== a) a.crossFadeFrom(u.cur, 0.15, false); a.play(); u.cur = a; return a.getClip().duration;
+  }
+  function face(u, x, z) { if (u.mdl) u.mdl.rotation.y = Math.atan2(x - u.g.position.x, z - u.g.position.z); }
   function groundY(c, r) { const [x, z] = W.tileCenter(c, r); const t = W.tileAt(c, r); const h = W.heightAt(x, z); return t === 'W' ? 0.05 : t === 'B' ? Math.max(h, 1.0) + 0.3 : h; }
   function tilePos(c, r) { const [x, z] = W.tileCenter(c, r); return new THREE.Vector3(x, groundY(c, r), z); }
   function placeAt(u, c, r) { u.c = c; u.r = r; u.g.position.copy(tilePos(c, r)); }
@@ -107,7 +138,8 @@ export function initGame(ctx) {
     if ((u.type === 'pemanah' || u.type === 'ketapel' || u.type === 'arjuna') && W.tileAt(c, r) === 'H') mxr += 1;
     return [mn, mxr];
   }
-  function canHit(a, b, c = a.c, r = a.r) { if (!!a.T.scout !== !!b.T.scout) return false; const d = Math.abs(c - b.c) + Math.abs(r - b.r); const [mn, mxr] = rangeOf(a, c, r); return d >= mn && d <= mxr; }
+  const antiSky = (a) => a.T.antiAir || a.type === 'pemanah' || a.type === 'ketapel' || a.T.sky;
+  function canHit(a, b, c = a.c, r = a.r) { if (!!a.T.scout !== !!b.T.scout) return false; if (b.T.sky && !antiSky(a)) return false; const d = Math.abs(c - b.c) + Math.abs(r - b.r); const [mn, mxr] = rangeOf(a, c, r); return d >= mn && d <= mxr; }
   function terrainDef(u) {
     const t = W.tileAt(u.c, u.r); let d = TERRAIN[t]?.def ?? 0;
     if (u.type === 'anoman' && t === 'A') d = 0.3;
@@ -121,7 +153,8 @@ export function initGame(ctx) {
     const adv = att.T.adv.includes(classOf(def)) ? 1.25 : 1;
     const crit = Math.random() < 0.1;
     const raw = atk * adv * (crit ? 1.5 : 1) * (0.9 + Math.random() * 0.2) - def.T.def * (1 - (att.T.pierce || 0));
-    const dmg = Math.max(1, Math.round(raw * (1 - terrainDef(def))));
+    const skyK = def.T.sky ? (att.T.antiAir ? 2 : att.T.sky ? 1 : 0.3) : att.T.antiAir ? 0.7 : 1;
+    const dmg = Math.max(1, Math.round(raw * skyK * (1 - terrainDef(def))));
     return { dmg, crit, adv: adv > 1, bad: def.T.adv.includes(classOf(att)) };
   }
 
@@ -185,7 +218,7 @@ export function initGame(ctx) {
     if (team === 'blue' || seen(v.c, v.r)) floatText(new THREE.Vector3(...W.tileCenter(v.c, v.r)).setY(groundY(v.c, v.r) + 2.5), 'Desa direbut', 'heal');
   }
   function captureHere(u) { // 1 action: neutral village is taken now, an enemy village after holding it one full turn
-    const v = villageAt(u.c, u.r); if (!v || v.owner === u.team || u.T.scout) return false;
+    const v = villageAt(u.c, u.r); if (!v || v.owner === u.team || u.T.scout || u.T.sky) return false;
     spend(u);
     if (!v.owner) setOwner(v, u.team); else { v.pending = { team: u.team, id: u.id }; if (u.team === 'blue') floatText(unitTop(u, 1.2), 'Tahan 1 giliran', 'def'); }
     return true;
@@ -195,36 +228,71 @@ export function initGame(ctx) {
     for (let d = 1; d < 4; d++) for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), -(d - Math.abs(dc))]) { const c = c0 + dc, r = r0 + dr; if (canStand(probe, W.tileAt(c, r)) && !unitAt(c, r)) return [c, r]; }
     return null;
   }
-  const RECRUITS = ['prajurit', 'pemanah', 'dukun', 'kebo', 'resi', 'ketapel', 'elang'];
+  const RECRUITS = ['prajurit', 'pemanah', 'dukun', 'kebo', 'resi', 'ketapel', 'elang', 'arca', 'basuki'];
+  const countOf = (team, type) => units.filter((u) => !u.dead && u.team === team && u.type === type).length;
+  const locked = (team, type) => { const T = TYPES[type]; return (T.unlock && turn < T.unlock) || (T.max && countOf(team, type) >= T.max); };
   const birdsOf = (team) => units.filter((u) => !u.dead && u.team === team && u.T.scout).length;
+  // ---- item shop (gold earned in the match only; 3 slots per hero)
+  const ITEMS = {
+    keris: { ic: '🗡️', n: 'Keris Pusaka', cost: 120, d: '+3 serangan', fx: (T) => { T.atk += 3; } },
+    tameng: { ic: '🛡️', n: 'Tameng Anyam', cost: 110, d: '+2 pertahanan', fx: (T) => { T.def += 2; } },
+    terompah: { ic: '👡', n: 'Terompah Bayu', cost: 100, d: '+1 jangkauan gerak', fx: (T) => { T.move += 1; } },
+    mustika: { ic: '💍', n: 'Cincin Mustika', cost: 90, d: '+1 mana tiap giliran dan +4 mana sekarang', fx: (T, u) => { T.manaRegen = (T.manaRegen || 0) + 1; gainMana(u, 4); } },
+    jamu: { ic: '🍵', n: 'Jamu Kuat', cost: 45, d: 'Sekali pakai: pulihkan 15 HP hero sekarang. Tidak memakai slot.', once: true, fx: (T, u) => { const h = Math.min(15, u.maxHp - u.hp); u.hp += h; u.hpShown = u.hp; hpCanvas(u); if (h) floatText(unitTop(u, 0.9), '+' + h, 'heal'); } },
+  };
+  const heroOf = (team) => units.find((u) => !u.dead && u.team === team && u.T.hero);
+  function buyItem(team, id) {
+    const k = kingdom[team], it = ITEMS[id], h = heroOf(team); if (!k || !h || k.gold < it.cost) return false;
+    if (!it.once && (h.items.length >= 3 || h.items.includes(id))) return false;
+    if (it.once && h.hp >= h.maxHp) return false;
+    k.gold -= it.cost; it.fx(h.T, h); if (!it.once) h.items.push(id); setTop(); return true;
+  }
+  function openShop() {
+    const k = kingdom.blue, h = heroOf('blue'), el = $('recruit'); el.querySelector('h2').textContent = '🏪';
+    $('rc-info').innerHTML = `🪙 ${k.gold} · ${h ? [0, 1, 2].map((i) => `<span style="display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;border:1.5px solid #E9C46A;margin-left:4px">${h.items[i] ? ITEMS[h.items[i]].ic : ''}</span>`).join('') : '—'}`;
+    el.querySelector('.rc-list').innerHTML = Object.entries(ITEMS).map(([id, it]) => { const dis = !h || k.gold < it.cost || (!it.once && (h.items.length >= 3 || h.items.includes(id))) || (it.once && h.hp >= h.maxHp);
+      return `<button data-i="${id}" ${dis ? 'disabled' : ''} data-tip="<b>${it.n}</b>${it.d}"><span style="font-size:30px">${it.ic}</span><span><b>🪙 ${it.cost}</b></span></button>`; }).join('');
+    el.querySelectorAll('button[data-i]').forEach((b) => (b.onclick = () => { if (buyItem('blue', b.dataset.i)) { if (sel) unitCard(sel); } openShop(); }));
+    el.classList.add('on');
+  }
   function recruit(team, type) {
     const k = kingdom[team], T = TYPES[type]; if (!k || k.gold < T.cost || k.cp <= 0) return null;
     if (T.scout && birdsOf(team) >= BIRD_MAX) return null;
+    if (locked(team, type)) return null;
     const spot = freeNear(...W.FORTS[team], type); if (!spot) return null;
     k.gold -= T.cost; k.cp--;
     const u = makeUnit(type, team, ...spot); u.acted = true; u.moved = true; u.spent = true; u.vis.material.color?.setScalar(0.62);
     if (team !== 'blue') u.g.visible = seen(u.c, u.r) && !T.scout; setTop(); return u;
   }
-  function setTop() { const k = kingdom.blue; $('turninfo').textContent = `Giliran ${turn}/${MAX_TURN} · ${state === 'ai' ? TEAM_SHORT[aiTeam] : 'Biru'} · Aksi ${k.cp}/${CP_MAX} · Emas ${k.gold} · Desa ${ownedBy('blue')}`; }
+  function setTop() {
+    const k = kingdom.blue, who = state === 'ai' ? aiTeam : 'blue', st = (ic, v, tip) => `<span class="st" data-tip="${tip}">${ic} ${v}</span>`;
+    $('turninfo').innerHTML = `<span class="st" data-tip="Giliran sekarang: ${TEAM_SHORT[who] || 'Biru'}"><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${TEAM_CSS[who]}"></i></span>` + st('⏳', `${turn}/${MAX_TURN}`, 'Giliran. Setelah giliran 15, skor tertinggi menang.') + st('⚡', `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st('🪙', k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st('🏠', ownedBy('blue'), 'Desa yang kamu kuasai');
+  }
   function unitCard(u) {
     const el = $('unitcard'); if (!u) { el.classList.remove('on'); return; }
     const t = W.tileAt(u.c, u.r); const [mn, mx] = rangeOf(u);
-    const spr = u.T.sprite ? `<img src="${SPR[u.T.sprite].src}" alt="">` : '';
+    const spr = u.T.sprite ? `<img src="${SPR[u.T.sprite].src}" alt="">` : u.T.icon ? `<span style="font-size:40px">${u.T.icon}</span>` : '';
     const td = terrainDef(u);
-    el.innerHTML = `${spr}<div><b>${u.T.name}</b><small>${TEAM_NAME[u.team]}</small>
+    el.innerHTML = `${spr}<div><b style="border-left:4px solid ${TEAM_CSS[u.team]};padding-left:6px">${u.T.name}</b>
       <div class="bar"><i style="width:${(100 * u.hp) / u.maxHp}%"></i></div>
-      <p>HP ${u.hp}/${u.maxHp} · ATK ${u.T.atk} · DEF ${u.T.def} · Gerak ${u.T.move} · Jarak ${mn === mx ? mn : mn + '–' + mx}</p>${u.T.note ? `<p>${u.T.note}</p>` : ''}
-      <p>${TERRAIN[t].name}${td ? ` (${td > 0 ? '+' : ''}${Math.round(td * 100)}% pertahanan)` : ''}</p></div>`;
+      ${hasMana(u) ? `<div class="bar mana"><i style="width:${(100 * (u.mana || 0)) / MANA_MAX}%"></i></div>` : ''}
+      <div class="stats"><span data-tip="HP">❤️ ${u.hp}/${u.maxHp}</span>${hasMana(u) ? `<span data-tip="Mana: +2 tiap giliran, +1 saat bertarung, +1 di desa atau keraton sendiri">💧 ${u.mana || 0}/${MANA_MAX}</span>` : ''}<span data-tip="Serangan">⚔️ ${u.T.atk}</span><span data-tip="Pertahanan">🛡️ ${u.T.def}</span><span data-tip="Jangkauan gerak">👣 ${u.T.move}</span><span data-tip="Jarak serang">🎯 ${mn === mx ? mn : mn + '–' + mx}</span>${u.items.map((i) => `<span data-tip="<b>${ITEMS[i].n}</b>${ITEMS[i].d}">${ITEMS[i].ic}</span>`).join('')}${td ? `<span data-tip="${TERRAIN[t].name}: pertahanan ${td > 0 ? '+' : ''}${Math.round(td * 100)}%">⛰️ ${td > 0 ? '+' : ''}${Math.round(td * 100)}%</span>` : ''}</div></div>`;
     el.classList.add('on');
   }
+  const SK_ICON = { fire: '🔥', bolt: '⚡', wind: '🌀', water: '💧', none: '✴️' };
   function actionBar(u) {
     const el = $('actions');
     if (!u || u.team !== 'blue' || u.acted || state !== 'player') { el.innerHTML = ''; el.classList.remove('on'); return; }
     const b = (id, label, sub, dis) => `<button data-a="${id}" class="${action === id ? 'sel' : ''}" ${dis ? 'disabled' : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
-    if (u.T.lord) { el.innerHTML = `<button data-a="ltarget" ${kingdom.blue.cp > 0 ? '' : 'disabled'}>Sasaran: ${u.lordTarget ? TEAM_SHORT[u.lordTarget].replace(' (AI)', '') : 'belum'}<small>ganti · 1 aksi</small></button>`; el.classList.add('on'); el.querySelector('button').onclick = () => pickLordTarget(u, true); return; }
-    if (!canAct(u)) { el.innerHTML = '<button disabled>Aksi habis<small>akhiri giliran</small></button>'; el.classList.add('on'); return; }
-    const v = villageAt(u.c, u.r); const capt = v && v.owner !== 'blue' && !u.T.scout && !(v.pending && v.pending.team === 'blue');
-    el.innerHTML = (capt ? b('cap', 'Rebut desa', v.owner ? 'tahan 1 giliran' : '1 aksi') : '') + (u.T.radar ? b('radar', 'Scan Radar', u.radarCd ? `tunggu ${u.radarCd}` : `radius ${u.T.radar} · CD ${u.T.radarCd}`, u.radarCd > 0) : '') + b('atk', 'Serang', '') + u.T.skills.map((s, i) => b('s' + i, s.n, u.cd[i] ? `tunggu ${u.cd[i]}` : `+${s.bonus} · CD ${s.cd}`, u.cd[i] > 0)).join('') + b('wait', 'Tunggu', '');
+    if (u.T.lord) { el.innerHTML = `<button data-a="ltarget" class="ab" data-tip="Sasaran Lord: ${u.lordTarget ? TEAM_SHORT[u.lordTarget].replace(' (AI)', '') : 'belum dipilih'}. Ketuk untuk ganti (1 aksi)." style="border-color:${TEAM_CSS[u.lordTarget] || '#fff'}!important" ${kingdom.blue.cp > 0 ? '' : 'disabled'}>🎯</button>`; el.classList.add('on'); el.querySelector('button').onclick = () => pickLordTarget(u, true); return; }
+    if (!canAct(u)) { el.innerHTML = '<button class="ab" disabled data-tip="Aksi habis. Akhiri giliran.">⚡</button>'; el.classList.add('on'); return; }
+    const v = villageAt(u.c, u.r); const capt = v && v.owner !== 'blue' && !u.T.scout && !u.T.sky && !(v.pending && v.pending.team === 'blue');
+    const ib = (id, ic, tip, dis) => `<button data-a="${id}" class="ab" data-tip="${tip}" ${dis ? 'disabled' : ''}>${ic}${dis && id === 'radar' ? `<em style="position:absolute;font:900 14px system-ui;font-style:normal;right:4px;bottom:2px">${u.radarCd}</em>` : ''}</button>`;
+    el.innerHTML = (capt ? ib('cap', '🚩', v.owner ? '<b>Rebut desa</b>Tahan desa ini sampai giliranmu berikutnya, lalu desa jadi milikmu. 1 aksi.' : '<b>Rebut desa</b>Desa langsung jadi milikmu. Pajak masuk mulai giliran berikutnya. 1 aksi.') : '') + (u.T.radar ? ib('radar', '📡', `<b>Scan Radar</b>Ungkap burung lawan dalam radius ${u.T.radar} petak sampai giliran berikutnya. Jeda ${u.T.radarCd} giliran. 1 aksi.`, u.radarCd > 0) : '') + ib('wait', '⏸', '<b>Tunggu</b>Selesaikan unit ini tanpa menyerang') + '<span class="sk-row">' + `<button data-a="atk" class="skb atk ${action === 'atk' ? 'sel' : ''}" data-tip="<b>Serang biasa</b>ATK ${u.T.atk}, jarak ${rangeOf(u).join('–')}"><i>⚔</i></button>` + u.T.skills.map((s, i) => {
+      const ok = skillReady(u, i); const mm = hasMana(u); const cost = mm ? MANA_COST[i] : 0; const left = mm ? Math.max(0, cost - (u.mana || 0)) : u.cd[i];
+      const frac = mm ? Math.min(1, (u.mana || 0) / cost) : u.cd[i] ? 1 - u.cd[i] / s.cd : 1;
+      const tip = `<b>${s.n}${i ? ' (ultimate)' : ''}</b>+${s.bonus} serangan${s.area ? ', kena area' : ''}${s.heal ? `, pulihkan ${s.heal} HP` : ''}${s.auraHeal ? `, pulihkan ${s.auraHeal} HP teman di sekitar` : ''}${s.push ? ', mendorong lawan' : ''}${s.noCounter ? ', lawan tidak membalas' : ''}${s.recoil ? `, memantul ${s.recoil} HP ke diri sendiri` : ''}. ${mm ? `Biaya ${cost} mana.` : `Jeda ${s.cd} giliran.`} Jarak ${rangeOf(u).join('–')}.`;
+      return `<button data-a="s${i}" class="skb ${i ? 'ult' : ''} ${action === 's' + i ? 'sel' : ''}" ${ok ? '' : 'disabled'} data-tip="${tip}" style="--p:${(frac * 360).toFixed(0)}deg"><i>${SK_ICON[elemOf(s)]}</i>${ok ? '' : `<em>${mm ? '' : left}</em>`}${mm ? `<b class="mp">${cost}</b>` : ''}</button>`; }).join('') + '</span>';
     el.classList.add('on');
     el.querySelectorAll('button').forEach((btn) => (btn.onclick = (e) => {
       e.stopPropagation(); const a = btn.dataset.a;
@@ -338,21 +406,35 @@ export function initGame(ctx) {
   $('battle').addEventListener('pointerdown', () => { if (state === 'battle' || battleOn) { skipping = true; skipStreak++; } });
   $('btn-end').onclick = async () => { if (state !== 'player') return; state = 'ai'; if (units.some((u) => !u.dead && u.team === 'blue' && u.T.lord)) await aiTurn('blue', true); aiRound(); };
   function openRecruit() {
-    const k = kingdom.blue; $('rc-info').textContent = `Emas ${k.gold} · Aksi ${k.cp}/${CP_MAX} · Elang ${birdsOf('blue')}/${BIRD_MAX}. Unit baru muncul di dekat keraton dan baru bisa bergerak giliran berikutnya.`;
-    $('recruit').querySelector('.rc-list').innerHTML = RECRUITS.map((t) => { const T = TYPES[t]; const dis = T.cost > k.gold || k.cp <= 0 || (T.scout && birdsOf('blue') >= BIRD_MAX);
-      return `<button data-t="${t}" ${dis ? 'disabled' : ''}><img src="${SPR[T.sprite].src}" alt=""><span><b>${T.name}</b><small>${T.cost} emas · HP ${T.hp} · ATK ${T.atk}</small></span></button>`; }).join('');
+    const k = kingdom.blue; $('recruit').querySelector('h2').textContent = '🛡️'; $('rc-info').innerHTML = `🪙 ${k.gold} · ⚡ ${k.cp}/${CP_MAX} · 🦅 ${birdsOf('blue')}/${BIRD_MAX}`;
+    $('recruit').querySelector('.rc-list').innerHTML = RECRUITS.map((t) => { const T = TYPES[t]; const dis = T.cost > k.gold || k.cp <= 0 || (T.scout && birdsOf('blue') >= BIRD_MAX) || locked('blue', t);
+      return `<button data-t="${t}" ${dis ? 'disabled' : ''} data-tip="<b>${T.name}</b>❤️ ${T.hp} · ⚔️ ${T.atk} · 🛡️ ${T.def} · 👣 ${T.move}${T.note ? '<br>' + T.note : ''}${T.unlock ? `<br>Tersedia mulai giliran ${T.unlock}, maks ${T.max}.` : ''}<br>Muncul di dekat keraton, bergerak mulai giliran berikutnya. 1 aksi.">${T.sprite ? `<img src="${SPR[T.sprite].src}" alt="">` : `<span style="font-size:32px">${T.icon}</span>`}<span><b>🪙 ${T.cost}</b>${T.unlock && turn < T.unlock ? `<small>🔒 ${T.unlock}</small>` : ''}</span></button>`; }).join('');
     $('recruit').querySelectorAll('button[data-t]').forEach((b) => (b.onclick = () => { const u = recruit('blue', b.dataset.t); if (u) { refreshFog(true); applyFogToUnits(); } openRecruit(); }));
     $('recruit').classList.add('on');
   }
-  $('btn-recruit').onclick = () => { if (state === 'player') { $('recruit').querySelector('h2').textContent = 'Rekrut di keraton'; openRecruit(); } };
-  $('rc-close').onclick = () => { $('recruit').classList.remove('on'); $('recruit').querySelector('h2').textContent = 'Rekrut di keraton'; };
-  $('btn-anim').onclick = (e) => { animMode = { full: 'fast', fast: 'off', off: 'full' }[animMode]; e.currentTarget.textContent = { full: 'Animasi: Lengkap', fast: 'Animasi: Cepat', off: 'Animasi: Mati' }[animMode]; };
+  // tooltips: hover on desktop, long press on touch; a long press does not trigger the button
+  { const tip = $('tip'); let timer = 0, shown = false;
+    const show = (el) => { const t = el.closest('[data-tip]'); if (!t) return; tip.innerHTML = t.dataset.tip; tip.classList.add('on'); const r = t.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = (r.top - h - 10 < 8 ? r.bottom + 10 : r.top - h - 10) + 'px'; shown = true; };
+    const hide = () => { clearTimeout(timer); tip.classList.remove('on'); };
+    document.addEventListener('pointerdown', (e) => { shown = false; if (e.target.closest('[data-tip]') && e.pointerType !== 'mouse') timer = setTimeout(() => show(e.target), 420); });
+    document.addEventListener('pointerup', hide); document.addEventListener('pointercancel', hide);
+    document.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse' && e.target.closest('[data-tip]')) { show(e.target); shown = false; } });
+    document.addEventListener('pointerout', (e) => { if (e.pointerType === 'mouse') hide(); });
+    document.addEventListener('click', (e) => { if (shown && e.target.closest('[data-tip]')) { e.stopPropagation(); e.preventDefault(); shown = false; } }, true);
+    document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-tip]')) e.preventDefault(); }); }
+  $('btn-shop').onclick = () => { if (state === 'player') openShop(); };
+  $('btn-recruit').onclick = () => { if (state === 'player') { openRecruit(); } };
+  $('rc-close').onclick = () => { $('recruit').classList.remove('on');  };
+  $('btn-anim').onclick = (e) => { animMode = { full: 'fast', fast: 'off', off: 'full' }[animMode]; e.currentTarget.textContent = { full: '🎬', fast: '⏩', off: '⏹' }[animMode]; e.currentTarget.dataset.tip = 'Animasi tarung: ' + { full: 'lengkap', fast: 'cepat', off: 'mati' }[animMode]; };
 
   // ------------------------------------------------------------ movement
   async function walk(u, c, r) {
     const from = u.g.position.clone(), to = tilePos(c, r); const oc = u.c, or = u.r; u.c = c; u.r = r;
     const d = from.distanceTo(to);
+    play(u, isFly(u) ? 'Run' : 'Walk'); try {
     if (isFly(u)) {
+      face(u, to.x, to.z);
       await tween(Math.min(1.8, 0.6 + d * 0.06), (k) => { const e = ease(k); u.g.position.lerpVectors(from, to, e); u.g.position.y += Math.sin(e * Math.PI) * 1.4; });
     } else {
       // step tile by tile along the BFS path, with a small hop per step
@@ -360,10 +442,11 @@ export function initGame(ctx) {
       for (let i = 1; i < path.length; i++) {
         const [ax, az] = W.tileCenter(...path[i - 1]), [bx, bz] = W.tileCenter(...path[i]);
         const p0 = new THREE.Vector3(ax, groundY(...path[i - 1]), az), p1 = new THREE.Vector3(bx, groundY(...path[i]), bz);
-        if (u.vis && Math.abs(bx - ax) > 0.1) { u.flip = bx > ax ? 1 : -1; }
-        await tween(0.34, (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += Math.sin(k * Math.PI) * 0.22; });
+        if (u.vis && Math.abs(bx - ax) > 0.1) { u.flip = bx > ax ? 1 : -1; } face(u, bx, bz);
+        await tween(u.acts ? 0.42 : 0.34, (k) => { u.g.position.lerpVectors(p0, p1, k); if (!u.acts) u.g.position.y += Math.sin(k * Math.PI) * 0.22; });
       }
     }
+    } finally { play(u, 'Idle'); }
   }
 
   // ------------------------------------------------------------ camera
@@ -384,6 +467,35 @@ export function initGame(ctx) {
     let k = 0;
     for (const p of parts) { if (p.life > 0) continue; p.life = 0.8 + Math.random() * 0.4; p.m.visible = true; p.m.position.copy(pos); p.m.material.color.setHex(col[k % 2]); p.m.material.opacity = 1; p.v.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3.5, (Math.random() - 0.5) * 5); p.m.scale.setScalar(0.6 + Math.random() * 0.9); if (++k >= n) break; }
   }
+  // generic particle spray from the pooled parts (colours as hex list)
+  function sparks(pos, cols, n = 16, up = 1, spread = 5, size = 1) {
+    let k = 0;
+    for (const p of parts) { if (p.life > 0) continue; p.life = 0.6 + Math.random() * 0.5; p.m.visible = true; p.m.position.copy(pos); p.m.material.color.setHex(cols[k % cols.length]); p.m.material.opacity = 1;
+      p.v.set((Math.random() - 0.5) * spread, (1.5 + Math.random() * 3) * up, (Math.random() - 0.5) * spread); p.m.scale.setScalar((0.4 + Math.random() * 0.7) * size); if (++k >= n) break; }
+  }
+  let slowmo = 1, slowT = 0;
+  function slowMo(dur = 0.5, f = 0.3) { slowmo = f; slowT = dur; }
+  const ELEM = [[/Geni|Api|Pasopati|Sembur|Bara/i, 'fire'], [/Petir|Kilat|Gelap|Sabda/i, 'bolt'], [/Angin|Bayu|Badai|Terbang|Amukan|Ngamuk/i, 'wind'], [/Banyu|Tsunami|Ombak|Monster|Jamu|Waras/i, 'water']];
+  const ELEM_COL = { fire: [0xFF7A1A, 0xFFD23F, 0xFF3B1F], bolt: [0xBFE6FF, 0xFFFFFF, 0x7FB8FF], wind: [0xE8FFF4, 0xB9F2D0, 0xFFFFFF], water: [0x6FD3FF, 0xE8F6FF, 0x2F9BE0], none: [0xFFE7A0, 0xFFFFFF, 0xFFC94A] };
+  const elemOf = (skill) => (skill && (ELEM.find(([re]) => re.test(skill.n)) || [0, 'none'])[1]) || 'none';
+  function slash(u, other, col = 0xFFF2C0) { // bright arc swept across the target
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 24, 1, -0.9, 1.8), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.2), transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.position.copy(unitTop(u, 0.5)); m.lookAt(camera.position); m.rotateZ(Math.random() * 3); fxGroup.add(m);
+    return tween(0.28 * speed, (k) => { m.rotateZ(0.25); m.scale.setScalar(0.8 + k * 0.9); m.material.opacity = 1 - k; if (k >= 1) { fxGroup.remove(m); m.geometry.dispose(); } });
+  }
+  function bolt(to) { // jagged lightning from the sky
+    const pts = []; const top = to.clone().add(new THREE.Vector3(0, 9, 0));
+    for (let i = 0; i <= 8; i++) { const p = top.clone().lerp(to, i / 8); if (i && i < 8) p.add(new THREE.Vector3((Math.random() - 0.5) * 1.1, 0, (Math.random() - 0.5) * 1.1)); pts.push(p); }
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: new THREE.Color(3, 3.4, 4), transparent: true })); fxGroup.add(l);
+    return tween(0.35 * speed, (k) => { l.material.opacity = k < 0.5 ? (Math.random() > 0.3 ? 1 : 0.2) : 2 - 2 * k; if (k >= 1) { fxGroup.remove(l); l.geometry.dispose(); } });
+  }
+  function elemFX(el, pos) {
+    const c = ELEM_COL[el]; sparks(pos, c, el === 'none' ? 14 : 30, 1.1, el === 'wind' ? 8 : 5);
+    if (el === 'bolt') { bolt(pos); bolt(pos.clone().add(new THREE.Vector3(0.4, 0, -0.3))); }
+    if (el === 'wind') for (let i = 0; i < 3; i++) setTimeout(() => ringFX(pos.clone().add(new THREE.Vector3(0, i * 0.5 - 0.5, 0)), new THREE.Color(c[0]).multiplyScalar(1.6), 1.8, 0.4), i * 90);
+    if (el === 'fire' || el === 'water') ringFX(pos.clone().setY(pos.y - 0.6), new THREE.Color(c[0]).multiplyScalar(2), 2.4, 0.45);
+  }
+  function auraFX(u, el) { const c = ELEM_COL[el]; ringFX(u.g.position.clone().add(new THREE.Vector3(0, 0.15, 0)), new THREE.Color(c[0]).multiplyScalar(2.2), 1.6, 0.5); sparks(u.g.position.clone().add(new THREE.Vector3(0, 0.3, 0)), c, 18, 1.4, 1.6, 0.7); }
   function ringFX(pos, color, maxR = 5, dur = 0.5) {
     const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true }));
     m.position.copy(pos); fxGroup.add(m);
@@ -433,24 +545,29 @@ export function initGame(ctx) {
   async function strike(att, def, skill, res, ids) {
     const a0 = att.g.position.clone(), d0 = def.g.position.clone();
     const anim = skill ? skill.anim : (att.T.range[0] > 1 || att.T.range[1] > 1) && dist(att, def) > 1 ? 'proj' : 'lunge';
-    if (skill) banner(skill.n + '!', 'skill');
+    if (skill) { banner(skill.n + '!', 'skill'); auraFX(att, elemOf(skill)); }
     const toward = d0.clone().sub(a0); toward.y = 0;
     const lungeTo = a0.clone().add(toward.clone().multiplyScalar(0.62));
     const impact = async () => {
       const td = W.tileAt(def.c, def.r);
-      burst(unitTop(def, 0.4), td, res.crit ? 26 : 16);
+      burst(def.g.position.clone().add(new THREE.Vector3(0, 0.2, 0)), td, res.crit ? 20 : 12); // dust / leaves / splash of the tile
+      if (anim === 'lunge' || anim === 'spin' || anim === 'shield') slash(def, att, ELEM_COL[elemOf(skill)][1]);
+      elemFX(elemOf(skill), unitTop(def, 0.5));
+      if (res.crit || def.hp - res.dmg <= 0) { slowMo(0.55, 0.3); shakeAmt = Math.max(shakeAmt, 0.7); }
       // defend: recoil + flash (+ shield glint when terrain helps)
       const back = d0.clone().add(toward.clone().setLength(0.45));
       const tdv = terrainDef(def);
       if (tdv > 0) { shieldFX(def, 0.5 * speed); floatText(unitTop(def, 1.05), `+${Math.round(tdv * 100)}% ${TERRAIN[td].name}`, 'def', 1.0); }
       floatText(unitTop(def, 0.8), (res.crit ? 'KRITIS ' : '') + '-' + res.dmg, res.crit ? 'dmg crit' : 'dmg');
       if (res.crit) shakeAmt = 0.9;
-      def.vis.material.color.setScalar(def.T.model ? 2.2 : 3.2);
+      def.vis.material.color.setScalar(def.T.model ? 2.2 : 3.2); if (def.hp - res.dmg > 0) play(def, 'Hit', true);
       const p = tween(0.32 * speed, (k) => { const e = Math.sin(k * Math.PI); def.g.position.lerpVectors(d0, back, e); def.vis.rotation.z = -e * 0.12 * (def.flip || 1); if (k >= 1) def.vis.material.color.setScalar(def.T.model ? 1 : 1.12); });
       const hpFrom = def.hp; def.hp = Math.max(0, def.hp - res.dmg);
       await Promise.all([p, animHp(def, ids[1], hpFrom, def.hp)]);
       def.g.position.copy(d0); def.vis.rotation.z = 0; def.vis.material.color.setScalar(def.T.model ? 1 : 1.12);
     };
+    face(att, d0.x, d0.z); face(def, a0.x, a0.z);
+    if (att.acts) { play(att, 'Attack', true); await wait(0.25 * speed); }
     if (anim === 'shield') {
       await shieldFX(att, 0.6 * speed);
       const heal = Math.min(skill.heal || 0, att.maxHp - att.hp); if (heal) { floatText(unitTop(att, 0.9), '+' + heal, 'heal'); const f = att.hp; att.hp += heal; await animHp(att, ids[0], f, att.hp); }
@@ -462,7 +579,7 @@ export function initGame(ctx) {
       await tween(0.3 * speed, (k) => att.g.position.lerpVectors(lungeTo, a0, ease(k)));
     } else if (anim === 'proj') {
       await tween(0.18 * speed, (k) => { att.vis.rotation.z = Math.sin(k * Math.PI) * 0.08 * (att.flip || 1); });
-      const kind = att.type === 'ketapel' ? 'stone' : skill && /Api|Geni|Pasopati/.test(skill.n) ? 'fire' : att.T.hero ? 'gold' : 'arrow';
+      const kind = att.type === 'ketapel' || att.type === 'arca' ? 'stone' : skill && /Api|Geni|Pasopati/.test(skill.n) ? 'fire' : att.T.hero ? 'gold' : 'arrow';
       await projectile(unitTop(att, 0.6), unitTop(def, 0.5), kind, 0.45 * speed);
       await impact();
     } else if (anim === 'rain') {
@@ -507,7 +624,8 @@ export function initGame(ctx) {
     else if (!seenTypes.has(att.type)) tier = 4.6;
     else if (skill || kills || res.adv) tier = 3.6;
     if (!isAI) seenTypes.add(att.type);
-    if (skill) { const i = att.T.skills.indexOf(skill); att.cd[i] = skill.cd; }
+    if (skill) { const i = att.T.skills.indexOf(skill); if (hasMana(att)) { att.mana -= MANA_COST[i]; hpCanvas(att); } else att.cd[i] = skill.cd; }
+    gainMana(att, 1); gainMana(def, 1);
     if (animMode === 'off') {
       def.hp = Math.max(0, def.hp - res.dmg); def.hpShown = def.hp; hpCanvas(def); floatText(unitTop(def, 0.9), '-' + res.dmg, 'dmg');
       let cRes = null; const reason = counterReason(def, att, skill);
@@ -522,10 +640,9 @@ export function initGame(ctx) {
     const a0 = att.g.position, d0 = def.g.position; const mid = a0.clone().add(d0).multiplyScalar(0.5);
     const dir = d0.clone().sub(a0); dir.y = 0; if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0); dir.normalize();
     let side = new THREE.Vector3(-dir.z, 0, dir.x); if (side.dot(camera.position.clone().sub(mid)) < 0) side.negate();
-    const span = Math.max(9, a0.distanceTo(d0) * 1.5 + 6.5) + (att.T.model || def.T.model ? 3 : 0);
+    const span = Math.max(7, a0.distanceTo(d0) * 1.2 + 5) + (att.T.model || def.T.model ? 3 : 0);
     att.g.visible = true; def.g.visible = true;
-    const hidden = units.filter((u) => !u.dead && u !== att && u !== def && u.g.visible); hidden.forEach((u) => (u.g.visible = false));
-    $('wipe').className = 'go'; setTimeout(() => ($('wipe').className = ''), 700 * speed + 200);
+    const hidden = []; // battle happens in place: the rest of the map stays visible
     await flyTo({ pos: mid.clone().add(side.multiplyScalar(span * 1.1)).add(new THREE.Vector3(0, span * 0.72, 0)), target: mid.clone().add(new THREE.Vector3(0, 1.7, 0)) }, 0.6 * speed);
     // face each other on screen
     const sx = (u, other) => { const v = other.g.position.clone().project(camera).x - u.g.position.clone().project(camera).x; return v >= 0 ? 1 : -1; };
@@ -534,7 +651,6 @@ export function initGame(ctx) {
     // 0.6–1.2 names, HP, advantage
     hudSide('b-left', sx(att, def) > 0 ? att : def); hudSide('b-right', sx(att, def) > 0 ? def : att);
     const ids = sx(att, def) > 0 ? ['b-left', 'b-right'] : ['b-right', 'b-left'];
-    $('battle').className = 'on';
     if (res.adv) floatText(unitTop(att, 1.15), 'Unggul!', 'adv'); else if (res.bad) floatText(unitTop(att, 1.15), 'Ati-ati!', 'bad');
     if (att.T.hero) banner(att.T.name, 'hero');
     await Promise.all([grow(att, att.T.model ? 1 : 1.35), grow(def, def.T.model ? 1 : 1.35)]);
@@ -550,8 +666,8 @@ export function initGame(ctx) {
     const falls = [att, def].filter((u) => u.hp <= 0);
     const winners = [att, def].filter((u) => u.hp > 0);
     await Promise.all([
-      ...falls.map((u) => { burst(unitTop(u, 0.3), 'H', 18); floatText(unitTop(u, 1.0), 'Gugur', 'ko'); return tween(0.6 * speed, (k) => { u.vis.rotation.z = (u.flip || 1) * k * 1.45; u.g.position.y = groundY(u.c, u.r) - k * 0.15; }); }),
-      ...winners.map((u) => { const y0 = u.g.position.y; return tween(0.4 * speed, (k) => (u.g.position.y = y0 + Math.sin(k * Math.PI) * 0.4)); }),
+      ...falls.map((u) => { burst(unitTop(u, 0.3), 'H', 18); sparks(u.g.position.clone().add(new THREE.Vector3(0, 0.4, 0)), [0x9A9A9A, 0xC8C8C8, 0x6E6E6E], 26, 0.5, 2.5, 1.6); floatText(unitTop(u, 1.0), 'Gugur', 'ko'); if (u.acts) { play(u, 'Death', true); return wait(1.1 * speed); } return tween(0.6 * speed, (k) => { u.vis.rotation.z = (u.flip || 1) * k * 1.45; u.g.position.y = groundY(u.c, u.r) - k * 0.15; }); }),
+      ...winners.map((u) => { if (u.acts) { if (u.acts.Victory && u === att) play(u, 'Victory', true); return wait(0.4 * speed); } const y0 = u.g.position.y; return tween(0.4 * speed, (k) => (u.g.position.y = y0 + Math.sin(k * Math.PI) * 0.4)); }),
     ]);
     await wait(0.3);
     $('battle').className = ''; $('b-reason').className = '';
@@ -588,11 +704,11 @@ export function initGame(ctx) {
     const opts = W.TEAMS.filter((t) => t !== 'blue' && alive(t));
     if (!opts.length || u.dead) return;
     if (paid && !canAct({ ...u, T: { }, spent: false })) return;
-    const el = $('recruit'); el.querySelector('h2').textContent = 'Pilih sasaran ' + u.T.name;
-    $('rc-info').textContent = 'Lord berjalan sendiri ke keraton musuh ini tiap giliran tanpa memakai aksi, dan hanya menyerang musuh yang terlihat olehnya.' + (paid ? ' Mengganti sasaran memakai 1 aksi.' : '');
+    const el = $('recruit'); el.querySelector('h2').textContent = '🎯 ' + u.T.name;
+    $('rc-info').textContent = paid ? '⚡ 1' : '';
     const HEX = { red: '#E04B3F', green: '#2FA84F', purple: '#8E4FD0' };
-    el.querySelector('.rc-list').innerHTML = opts.map((t) => `<button data-t="${t}"><span style="width:34px;height:40px;border-radius:6px;background:${HEX[t]};display:inline-block;clip-path:polygon(0 0,100% 15%,100% 70%,0 55%)"></span><span><b>${TEAM_SHORT[t].replace(' (AI)', '')}</b><small>keraton ${u.lordTarget === t ? '(sasaran sekarang)' : ''}</small></span></button>`).join('');
-    el.querySelectorAll('button[data-t]').forEach((b) => (b.onclick = () => { if (paid && u.lordTarget !== b.dataset.t) { kingdom.blue.cp--; setTop(); } u.lordTarget = b.dataset.t; el.classList.remove('on'); el.querySelector('h2').textContent = 'Rekrut di keraton'; if (sel === u) actionBar(u); }));
+    el.querySelector('.rc-list').innerHTML = opts.map((t) => `<button data-t="${t}" data-tip="<b>Sasaran: ${TEAM_SHORT[t].replace(' (AI)', '')}</b>Lord berjalan sendiri ke keraton ini tiap giliran tanpa memakai aksi, dan hanya menyerang musuh yang dilihatnya."><span style="width:34px;height:40px;border-radius:6px;background:${HEX[t]};display:inline-block;clip-path:polygon(0 0,100% 15%,100% 70%,0 55%)"></span>${u.lordTarget === t ? '<span>✔</span>' : ''}</button>`).join('');
+    el.querySelectorAll('button[data-t]').forEach((b) => (b.onclick = () => { if (paid && u.lordTarget !== b.dataset.t) { kingdom.blue.cp--; setTop(); } u.lordTarget = b.dataset.t; el.classList.remove('on');  if (sel === u) actionBar(u); }));
     el.classList.add('on');
   }
   function spawnLords() {
@@ -601,8 +717,8 @@ export function initGame(ctx) {
   }
   function kill(u) {
     u.dead = true;
-    const g = u.g; const t0 = 0;
-    tween(0.8, (k) => { g.traverse((o) => { if (o.material) { o.material.transparent = true; o.material.opacity = 1 - k; } }); if (k >= 1) scene.remove(g); });
+    const g = u.g; if (u.acts && u.cur !== u.acts.Death) play(u, 'Death', true);
+    tween(u.acts ? 1.8 : 0.8, (k) => { if (u.acts) k = Math.max(0, k * 1.8 - 0.8); g.traverse((o) => { if (o.material) { o.material.transparent = true; o.material.opacity = 1 - k; } }); if (k >= 1) scene.remove(g); });
   }
 
   const score = (t) => 10 * ownedBy(t) + 3 * units.filter((u) => !u.dead && u.team === t && !u.T.guard).length + (units.some((u) => !u.dead && u.team === t && u.T.hero) ? 10 : 0);
@@ -631,7 +747,7 @@ export function initGame(ctx) {
       if (v.guardDue === team) { v.guardDue = null; if (!unitAt(v.c, v.r)) { const g = makeUnit('jagabaya', team, v.c, v.r); if (team !== 'blue') g.g.visible = seen(v.c, v.r); } }
     }
     if (k) { k.cp = CP_MAX; k.gold += FORT_TAX + TAX * ownedBy(team); }
-    for (const u of units) if (u.team === team && !u.dead) { u.spent = false; if (u.radarCd) u.radarCd--; }
+    for (const u of units) if (u.team === team && !u.dead) { u.spent = false; if (u.radarCd) u.radarCd--; const v = villageAt(u.c, u.r); const home = (v && v.owner === team) || (W.FORTS[team] && W.FORTS[team][0] === u.c && W.FORTS[team][1] === u.r); gainMana(u, 2 + (home ? 1 : 0) + (u.T.manaRegen || 0)); }
     for (const u of units) if (u.team === team && !u.dead && u.T.aura) healAround(u, u.T.aura, 2);
     for (const u of units) if (u.team === team && !u.dead) {
       u.acted = false; u.moved = false; u.shield = false; u.cd = u.cd.map((v) => Math.max(0, v - 1)); if (u.vis.material.color && !u.T.model) u.vis.material.color.setScalar(1.12);
@@ -672,12 +788,12 @@ export function initGame(ctx) {
       let best = null;
       if (u.T.lord && (!u.lordTarget || !alive(u.lordTarget))) { if (team === 'blue') { if (!u.asked) { u.asked = true; pickLordTarget(u, false); } } else autoLordTarget(u); }
       if (u.T.lord && u.lordTarget && alive(u.lordTarget)) u.asked = false;
-      if (!u.T.lord && !u.T.scout) { const v = tiles.concat([[u.c, u.r]]).map(([c, r]) => villageAt(c, r)).find((v) => v && v.owner !== team && !(v.pending && v.pending.team === team) && (!unitAt(v.c, v.r) || unitAt(v.c, v.r) === u));
+      if (!u.T.lord && !u.T.scout && !u.T.sky) { const v = tiles.concat([[u.c, u.r]]).map(([c, r]) => villageAt(c, r)).find((v) => v && v.owner !== team && !(v.pending && v.pending.team === team) && (!unitAt(v.c, v.r) || unitAt(v.c, v.r) === u));
         if (v) { plans.push({ u, c: v.c, r: v.r, est: 30 }); continue; } }
       for (const [c, r] of spots) for (const e of units.filter(isFoe)) {
         if (!canHit(u, e, c, r)) continue;
         if (u.T.lord && (dist(u, e) > LORD_SIGHT || e.team === 'neutral')) continue;
-        const sk = u.T.skills.find((s, i) => !u.cd[i]) || null;
+        const sk = [1, 0].map((i) => skillReady(u, i) ? u.T.skills[i] : null).find(Boolean) || null;
         const est = u.T.atk + (sk ? sk.bonus : 0) - e.T.def + (e.hp <= u.T.atk ? 20 : 0) - (canHitFrom(e, c, r) ? 3 : 0) + (e.T.lord && e.team === 'neutral' && e.hp <= u.T.atk + 6 ? 25 : 0);
         if (!best || est > best.est) best = { c, r, e, sk, est };
       }
@@ -722,6 +838,8 @@ export function initGame(ctx) {
     if (seenMovers.length) await new Promise((r) => setTimeout(r, 300));
     if (lordsOnly || !k) return;
     for (const u of units) if (!u.dead && u.team === team && !u.T.guard && !u.T.lord && villageAt(u.c, u.r) && canAct(u)) captureHere(u);
+    if (k.gold >= 160) { const h = heroOf(team); if (h) { const opt = (h.hp < h.maxHp * 0.5 ? ['jamu'] : []).concat(['keris', 'tameng', 'terompah', 'mustika'].filter((i) => !h.items.includes(i))); for (const i of opt) if (buyItem(team, i)) break; } }
+    if (turn >= 8) for (const t of ['arca', 'basuki']) if (k.cp > 0 && k.gold >= TYPES[t].cost && !locked(team, t) && Math.random() < 0.6) recruit(team, t);
     const want = ['prajurit', 'pemanah', 'kebo', 'dukun', 'resi', 'ketapel', 'prajurit', 'elang'];
     for (let n = 0; n < 2 && k.cp > 0; n++) { const opts = want.filter((t) => TYPES[t].cost <= k.gold - (n ? 40 : 0)); if (!opts.length) break; if (!recruit(team, opts[Math.floor(Math.random() * opts.length)])) break; }
     applyFogToUnits(); setTop();
@@ -731,7 +849,7 @@ export function initGame(ctx) {
   // ------------------------------------------------------------ setup + hero pick
   function spawn(blueHero) {
     const pool = HEROES.filter((h) => h !== blueHero).sort(() => Math.random() - 0.5);
-    const heroOf = { blue: blueHero, red: params.get('red') || pool[0], green: pool[1 % pool.length], purple: pool[2 % pool.length] };
+    const other = pool[0] || blueHero; const heroOf = { blue: blueHero, red: params.get('red') || other, green: blueHero, purple: other };
     const [fc, fr] = W.FORTS.blue;
     const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['elang', 3, -1]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
     for (const [t, c, r] of lineup) {
@@ -775,16 +893,18 @@ export function initGame(ctx) {
     if (window.PW_frozen) dt = 0;
     if (!battleOn) { refreshFog(false); applyFogToUnits(); }
     for (let i = tweens.length - 1; i >= 0; i--) {
-      const tw = tweens[i]; tw.t += skipping ? 1e9 : dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(k);
+      const tw = tweens[i]; tw.t += skipping ? 1e9 : dt * slowmo; const k = Math.min(1, tw.t / tw.dur); tw.fn(k);
       if (k >= 1) { tweens.splice(i, 1); tw.res(); }
     }
-    for (const p of parts) if (p.life > 0) { p.life -= dt; p.v.y -= 18 * dt; p.m.position.addScaledVector(p.v, dt); p.m.material.opacity = Math.min(1, p.life * 2); if (p.life <= 0) p.m.visible = false; }
+    if (slowT > 0) { slowT -= dt; if (slowT <= 0) slowmo = 1; }
+    for (const p of parts) if (p.life > 0) { p.life -= dt * slowmo; p.v.y -= 18 * dt; p.m.position.addScaledVector(p.v, dt); p.m.material.opacity = Math.min(1, p.life * 2); if (p.life <= 0) p.m.visible = false; }
     for (const u of units) {
       if (u.dead) continue;
       const fly = isFly(u) ? 0.6 + Math.sin(t * 2 + u.bob) * 0.12 : u.T.water || u.T.boat ? Math.sin(t * 1.6 + u.bob) * 0.06 : 0;
       if (!u.T.model) { u.vis.position.y = fly + (battleOn ? u.vis.position.y * 0 : 0); camDir.subVectors(camera.position, u.g.position); u.vis.rotation.y = Math.atan2(camDir.x, camDir.z); }
       else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
-      u.hpBar.visible = !battleOn && (u.hp < u.maxHp || u === sel); u.hpBar.position.y = u.h + 0.4 + fly;
+      if (u.mixer) { u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }
+      u.hpBar.visible = true; u.hpBar.position.y = u.h + 0.4 + fly;
     }
     { const d = ctx.teamTex.image.data; d.fill(0); for (const u of units) if (!u.dead && u.g.visible !== false) { const i = (u.r * W.COLS + u.c) * 4; d[i] = 40 * { blue: 1, red: 2, green: 3, purple: 4, neutral: 5 }[u.team]; d[i + 3] = u.acted ? 150 : 255; } ctx.teamTex.needsUpdate = true; }
     if (shakeAmt > 0) { camera.position.x += (Math.random() - 0.5) * shakeAmt; camera.position.y += (Math.random() - 0.5) * shakeAmt; shakeAmt = Math.max(0, shakeAmt - dt * 2.5); }
@@ -796,7 +916,7 @@ export function initGame(ctx) {
       if (k >= 1) { f.el.remove(); floaters.splice(i, 1); }
     }
   }
-  $('toast-yes').onclick = () => { animMode = 'fast'; $('btn-anim').textContent = 'Animasi: Cepat'; $('toast').classList.remove('on'); skipStreak = 0; };
+  $('toast-yes').onclick = () => { animMode = 'fast'; $('btn-anim').textContent = '⏩'; $('toast').classList.remove('on'); skipStreak = 0; };
   $('toast-no').onclick = () => { $('toast').classList.remove('on'); skipStreak = 0; };
   return { update, flyTo, units };
 }

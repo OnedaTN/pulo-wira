@@ -32,6 +32,22 @@
   #actions button small{display:block;font-weight:700;font-size:12px;color:var(--ink2)}
   #actions button.sel{background:linear-gradient(#33445E,#22304a)!important;border-color:var(--gold)!important;box-shadow:0 0 0 2px var(--gold),0 3px 0 #0d131c}
   #actions button:disabled{opacity:.45}
+  #tip{position:fixed;z-index:20;display:none;max-width:260px;padding:8px 11px;border-radius:10px;background:rgba(14,20,32,.96);border:1.5px solid var(--gold);font:600 13px/1.35 system-ui;color:#fff;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.4)}#tip.on{display:block}#tip b{color:var(--gold);display:block;margin-bottom:2px}
+  button.ic{font-size:24px!important;min-width:56px;padding:0 12px!important}
+  #actions .ab{width:50px;height:50px!important;min-height:0!important;border-radius:14px!important;padding:0!important;font-size:22px!important;display:grid;place-items:center}
+  #turninfo .st{display:inline-flex;align-items:center;gap:3px;margin-right:10px;font-weight:800}
+  #unitcard .stats{display:flex;flex-wrap:wrap;gap:2px 9px;margin-top:4px;font:800 13px system-ui}
+  #actions .sk-row{display:flex;gap:10px;align-items:flex-end;margin-left:6px}
+  #actions .skb{position:relative;width:62px;height:62px!important;min-height:0!important;border-radius:50%!important;padding:0!important;display:grid;place-items:center;text-align:center;background:conic-gradient(rgba(58,160,255,.0) 0 var(--p,360deg),rgba(8,12,20,.72) var(--p,360deg) 360deg),linear-gradient(#3B4F72,#22304a)!important}
+  #actions .skb.ult{width:78px;height:78px!important;background:conic-gradient(rgba(0,0,0,0) 0 var(--p,360deg),rgba(8,12,20,.72) var(--p,360deg) 360deg),linear-gradient(#7A4FD0,#3A2470)!important;border-color:#E9C46A!important}
+  #actions .skb.atk{background:linear-gradient(#C8513A,#7E2A1C)!important}
+  #actions .skb i{font:900 20px "Lilita One",system-ui;font-style:normal;color:#fff}
+  #actions .skb small{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px!important;color:#fff!important;text-shadow:0 1px 2px #000}
+  #actions .skb em{position:absolute;inset:0;display:grid;place-items:center;font:900 22px system-ui;font-style:normal;color:#fff;text-shadow:0 1px 3px #000}
+  #actions .skb .mp{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;border-radius:10px;background:#1E6FD9;border:2px solid #BFE0FF;font:800 11px system-ui;color:#fff;display:grid;place-items:center}
+  #actions .skb:disabled{opacity:.75;filter:saturate(.5)}
+  #unitcard .bar.mana{height:5px;margin-top:3px}#unitcard .bar.mana i{background:#3AA0FF!important}
+  #unitcard .sks span{display:inline-block;margin:2px 6px 0 0;padding:1px 6px;border-radius:8px;background:rgba(58,160,255,.18);font-size:11px}
   #result small{display:block;margin-top:10px;font:700 15px system-ui;color:var(--ink,#fff);line-height:1.5}
   #banner{position:fixed;left:50%;top:22%;transform:translateX(-50%);display:none;padding:12px 22px;border-radius:14px;background:var(--panel);border:2px solid var(--gold);font:900 20px "Lilita One",system-ui;color:var(--gold);z-index:8;text-align:center}#banner.on{display:block}
   #recruit{position:fixed;inset:0;display:none;place-items:center;background:rgba(8,12,20,.55);z-index:9}#recruit.on{display:grid}
@@ -96,16 +112,16 @@
 <div class="plate"><h1>TAHTA NUSA</h1><p>Island Kingdoms · 4 pemain</p></div>
 <div id="tileinfo"></div>
 <div class="tools">
-  <button id="btn-grid">Grid</button>
-  <button id="btn-q">HD</button>
-  <button id="btn-home">Pusat</button>
+  <button id="btn-grid" data-tip="Garis petak: tampilkan atau sembunyikan">▦</button>
+  <button id="btn-q" data-tip="Kualitas grafis: HD atau Hemat baterai">HD</button>
+  <button id="btn-home" data-tip="Kembalikan kamera ke pandangan pulau">⌖</button>
 </div>
 <div id="hud">
-  <div id="turnbox"><span id="turninfo">Giliran 1 · Biru</span><small>Ketuk unit biru, ketuk petak terang untuk melihat jalur, ketuk lagi untuk jalan</small></div>
+  <div id="turnbox"><span id="turninfo"></span></div>
   <div id="unitcard"></div>
   <div id="rightbar">
     <div id="actions"></div>
-    <div style="display:flex;gap:8px"><button id="btn-recruit">Rekrut</button><button id="btn-anim">Animasi: Lengkap</button><button id="btn-end">Akhiri giliran</button></div>
+    <div style="display:flex;gap:8px"><button id="btn-shop" class="ic" data-tip="Toko item: beli perlengkapan untuk hero dengan emas hasil permainan (tidak memakai aksi)">🏪</button><button id="btn-recruit" class="ic" data-tip="Rekrut: beli unit baru di keratonmu (1 aksi)">🛡️</button><button id="btn-anim" class="ic" data-tip="Animasi tarung: lengkap">🎬</button><button id="btn-end" class="ic" data-tip="Akhiri giliran">⏭</button></div>
   </div>
 </div>
 <div id="battle"><div class="side" id="b-left"></div><div class="side" id="b-right"></div><div class="skip">Ketuk untuk lewati</div></div>
@@ -114,8 +130,9 @@
 <div id="floaters"></div>
 <div id="toast">Sering dilewati. Pakai animasi Cepat? <button id="toast-yes">Cepat</button><button id="toast-no">Tetap</button></div>
 <div id="result"></div>
+<div id="tip"></div>
 <div id="banner"></div>
-<div id="recruit"><div class="box"><h2>Rekrut di keraton</h2><p id="rc-info"></p><div class="rc-list"></div><button id="rc-close">Tutup</button></div></div>
+<div id="recruit"><div class="box"><h2>Rekrut di keraton</h2><p id="rc-info"></p><div class="rc-list"></div><button id="rc-close">✕</button></div></div>
 <div id="pick"><div class="box"><h2>Pilih hero</h2><p>Satu hero utama untuk pasukan biru. Kuasai desa, rebut Lord, dan jadilah raja pulau dalam 15 giliran.</p><div class="cards"></div></div></div>
 <script>/*__BUNDLE__*/</script>
 </body>
