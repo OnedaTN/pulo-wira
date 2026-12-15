@@ -73,11 +73,11 @@ export function treeGeo(variant = 0) {
   });
   return merge(parts);
 }
-export function pineGeo() {
+export function pineGeo(cols = [0x2B6B3E, 0x2F7543, 0x357D48]) {
   const parts = [];
   parts.push(paint(T(new THREE.CylinderGeometry(0.1, 0.16, 1.2, 5), 0, 0.6, 0), 0x5A3E28));
   [[1.1, 1.6, 1.3], [0.85, 1.4, 2.2], [0.55, 1.2, 3.0]].forEach(([r, h, y], i) => {
-    parts.push(paint(T(new THREE.ConeGeometry(r, h, 6), 0, y, 0), [0x2B6B3E, 0x2F7543, 0x357D48][i], 0.15));
+    parts.push(paint(T(new THREE.ConeGeometry(r, h, 6), 0, y, 0), cols[i], 0.15));
   });
   return merge(parts);
 }
@@ -415,4 +415,24 @@ export function treeGeoBlock(variant = 0) {
 }
 export function bushGeoBlock() {
   return merge([paint(T(new THREE.BoxGeometry(0.9, 0.6, 0.9), 0, 0.3, 0), 0x4CC94A), paint(T(new THREE.BoxGeometry(0.5, 0.45, 0.5), 0.45, 0.25, 0.2), 0x3DB83F)]);
+}
+
+// light decoration for the matte style
+export function tuftGeo() {
+  const parts = [];
+  for (let i = 0; i < 5; i++) { const a = i * 1.3, r = 0.08 + (i % 2) * 0.07; const g = new THREE.ConeGeometry(0.035, 0.32 + (i % 3) * 0.08, 3); g.rotateZ((i - 2) * 0.18); parts.push(paint(T(g, Math.cos(a) * r, 0.16, Math.sin(a) * r), i % 2 ? 0x6E9A4B : 0x7FAA58)); }
+  return merge(parts);
+}
+export function stumpGeo() {
+  return merge([paint(T(new THREE.CylinderGeometry(0.17, 0.21, 0.22, 7), 0, 0.11, 0), 0x8A6240), paint(T(new THREE.CylinderGeometry(0.15, 0.15, 0.02, 7), 0, 0.225, 0), 0xD8B98A)]);
+}
+export function cartGeo() {
+  const parts = [];
+  parts.push(paint(T(new THREE.BoxGeometry(0.9, 0.08, 0.55), 0, 0.38, 0), 0x9A6A40));
+  for (const z of [-0.27, 0.27]) parts.push(paint(T(new THREE.BoxGeometry(0.9, 0.2, 0.04), 0, 0.5, z), 0x8A5A36));
+  for (const x of [-0.45, 0.45]) parts.push(paint(T(new THREE.BoxGeometry(0.04, 0.2, 0.55), x, 0.5, 0), 0x8A5A36));
+  for (const z of [-0.33, 0.33]) parts.push(paint(T(new THREE.CylinderGeometry(0.26, 0.26, 0.05, 10).rotateX(Math.PI / 2), 0, 0.27, z), 0x5A3E28));
+  parts.push(paint(T(new THREE.BoxGeometry(0.9, 0.04, 0.04), 0.85, 0.36, -0.12), 0x8A5A36), paint(T(new THREE.BoxGeometry(0.9, 0.04, 0.04), 0.85, 0.36, 0.12), 0x8A5A36));
+  parts.push(paint(T(new THREE.BoxGeometry(0.5, 0.18, 0.4), -0.1, 0.52, 0), 0xC9A15A));
+  return merge(parts);
 }

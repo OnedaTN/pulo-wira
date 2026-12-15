@@ -215,6 +215,15 @@ export const PAL = {
   fort: 0xBDB3A2, village: 0xD8C48E, seabed: 0xC9AE78,
 };
 
+export let MATTE = false;
+export function setMatte(v) { MATTE = !!v; }
+// calm matte palette: one even grass tone, grey stone cliffs, softer earth
+const MATTE_MAP = new Map([
+  [0x8FD14F, 0x86AE5A], [0x5DB04B, 0x7DA754], [0x3E8E3F, 0x729F4E], [0x47943C, 0x729F4E], [0x7DBA38, 0x8AB35C],
+  [0x4E9C3E, 0x6E9A4B], [0x469237, 0x6A9649], [0x7E9A45, 0x7E9A55], [0x6F8F3E, 0x76985A],
+  [0x8F8475, 0x9EA2AC], [0x6F665B, 0x8A8E99], [0x9E927F, 0xACB0B8], [0xC79A5B, 0xC2A274], [0x9C7240, 0xA88A62], [0xB88C52, 0xB59670],
+  [0x8CC63F, 0x93BC5E], [0x4F7F33, 0x6B8F4C],
+]);
 export function terrainColor(x, z, h, ny, out, hexToLin) {
   const slope = 1 - ny;
   const mx = Math.abs(x - AXIS);
@@ -225,11 +234,11 @@ export function terrainColor(x, z, h, ny, out, hexToLin) {
   if (tt && h > -0.3) {
     const [c, r] = tt; const t = MAP[r][c];
     const lx = (x - (X0 + c * TILE + TILE / 2)) / TILE, lz = (z - (Z0 + r * TILE + TILE / 2)) / TILE;
-    if (t === 'D' && Math.abs(lx) < 0.36 && Math.abs(lz) < 0.36) col = PAL.village;
-    if (t === 'F' && Math.abs(lx) < 0.4 && Math.abs(lz) < 0.4) { col = PAL.fort; jitter = 0.03; }
+    if (!MATTE && t === 'D' && Math.abs(lx) < 0.36 && Math.abs(lz) < 0.36) col = PAL.village;
+    if (!MATTE && t === 'F' && Math.abs(lx) < 0.4 && Math.abs(lz) < 0.4) { col = PAL.fort; jitter = 0.03; }
     if (t === 'K' && slope < 0.4 && h > 0.6) col = nv > 0.1 ? PAL.dryD : (nv > -0.2 ? PAL.dry : 0xB88C52);
     if (t === 'A' && slope < 0.45 && h > 0.6) col = nv > 0 ? 0x4E9C3E : 0x469237;
-    if (t === 'R' || t === 'B' || t === 'F' || t === 'D') {
+    if (!MATTE && (t === 'R' || t === 'B' || t === 'F' || t === 'D')) {
       const rd = (q) => q === 'R' || q === 'B' || q === 'F' || q === 'D';
       const W = rd(tileAt(c - 1, r)), E = rd(tileAt(c + 1, r)), Nn = rd(tileAt(c, r - 1)), Ss = rd(tileAt(c, r + 1));
       const w = 0.2;
@@ -239,6 +248,7 @@ export function terrainColor(x, z, h, ny, out, hexToLin) {
     }
   }
   const glow = lavaGlow(ox(x), oz(z), h);
+  if (MATTE) { col = MATTE_MAP.get(col) ?? col; jitter = 0.02; }
   hexToLin(col, out);
   const j = 1 + nf * jitter; out[0] *= j; out[1] *= j; out[2] *= j;
   if (glow > 0) { out[0] = mix(out[0], 1.0, glow); out[1] = mix(out[1], 0.18, glow); out[2] = mix(out[2], 0.02, glow); }
@@ -270,7 +280,7 @@ function natural(x, z, h, slope, nv) {
   }
   if (slope > 0.42) return dm < 13 * HS ? 0x7E9A45 : (nv > 0 ? 0x6F8F3E : 0x6F665B);
   if (dm < 11 * HS && h > 5) return nv > 0.1 ? PAL.grassM : PAL.grassD;
-  if (nv > 0.4) return PAL.dry;
+  if (nv > 0.4 && !MATTE) return PAL.dry;
   if (h > 3.5) return nv > 0 ? PAL.grassD : 0x47943C;
   if (nv > 0.05) return PAL.grassM;
   if (nv < -0.3) return PAL.grassD;

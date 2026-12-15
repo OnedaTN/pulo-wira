@@ -14,9 +14,10 @@ const PW = (window.PW = {});
 const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
-const STYLES = ['lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel'];
-let STYLE = params.get('style') || (() => { try { return localStorage.getItem('pw_style'); } catch (e) { return null; } })() || 'lowpoly';
-if (!STYLES.includes(STYLE)) STYLE = 'lowpoly';
+const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel'];
+let STYLE = params.get('style') || (() => { try { return localStorage.getItem('pw_style'); } catch (e) { return null; } })() || 'matte';
+if (!STYLES.includes(STYLE)) STYLE = 'matte';
+const MATTE = STYLE === 'matte';
 const TOON_GLSL = STYLE === 'kartun' ? `
   { float dl = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
     float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
@@ -118,6 +119,7 @@ function setTime(key) {
 }
 
 // ---------------------------------------------------------------- terrain
+W.setMatte(MATTE);
 W.buildHeightGrid();
 W.classify();
 const HG = W.heightGrid();
@@ -184,6 +186,11 @@ function buildTerrain() {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
   geo.computeVertexNormals();
+  if (MATTE) { // soften gentle ground only; cliffs keep their crisp facets
+    const nrm = geo.attributes.normal.array, acc = new Map(), key = (i) => Math.round(pos[i] * 50) + ',' + Math.round(pos[i + 2] * 50);
+    for (let i = 0; i < pos.length; i += 3) { if (nrm[i + 1] < 0.8) continue; const k = key(i); let v = acc.get(k); if (!v) acc.set(k, (v = [0, 0, 0])); v[0] += nrm[i]; v[1] += nrm[i + 1]; v[2] += nrm[i + 2]; }
+    for (let i = 0; i < pos.length; i += 3) { if (nrm[i + 1] < 0.8) continue; const v = acc.get(key(i)); const l = Math.hypot(v[0], v[1], v[2]) || 1; nrm[i] = v[0] / l; nrm[i + 1] = v[1] / l; nrm[i + 2] = v[2] / l; }
+  }
   if (SMOOTH) { // average face normals of shared corners -> soft rolling hills
     const nrm = geo.attributes.normal.array, acc = new Map(), key = (i) => Math.round(pos[i] * 50) + ',' + Math.round(pos[i + 2] * 50);
     for (let i = 0; i < pos.length; i += 3) { const k = key(i); let v = acc.get(k); if (!v) acc.set(k, (v = [0, 0, 0])); v[0] += nrm[i]; v[1] += nrm[i + 1]; v[2] += nrm[i + 2]; }
@@ -209,12 +216,12 @@ const fogTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4).fill(25
 fogTex.magFilter = fogTex.minFilter = THREE.LinearFilter; fogTex.needsUpdate = true;
 const gridU = {
   uFogTex: { value: fogTex },
-  uTeamTex: { value: teamTex }, uRoadTex: { value: roadTex },
+  uTeamTex: { value: teamTex }, uRoadTex: { value: roadTex }, uRoadOn: { value: MATTE ? 1 : 0 },
   uGridOrigin: { value: new THREE.Vector2(W.X0, W.Z0) }, uTile: { value: W.TILE }, uDims: { value: new THREE.Vector2(W.COLS, W.ROWS) },
   uGridOn: { value: 1 }, uHover: { value: new THREE.Vector2(-9, -9) }, uTileTex: { value: tileTex }, uTime: { value: 0 },
 };
 const GRID_GLSL = `
-  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform sampler2D uFogTex; uniform float uTime;
+  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform float uRoadOn; uniform sampler2D uFogTex; uniform float uTime;
   float fhash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float fnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(fhash(i), fhash(i+vec2(1,0)), f.x), mix(fhash(i+vec2(0,1)), fhash(i+vec2(1,1)), f.x), f.y); }
   // kabut perang: unexplored = drifting dark cloud, explored = dimmed and desaturated
@@ -246,9 +253,9 @@ const GRID_GLSL = `
     float pulse = 0.85 + 0.15 * sin(uTime * 3.0);
     // roads and plazas drawn per pixel: crisp and smooth at any zoom
     vec4 rt = texture2D(uRoadTex, (floor(g) + 0.5) / uDims);
-    if (false && rt.a > 0.5 && onWater < 0.5) {
+    if (uRoadOn > 0.5 && rt.a > 0.5 && onWater < 0.5) {
       vec2 l = fract(g) - 0.5; float mk = floor(rt.r * 15.0 + 0.5);
-      float wR = 0.17, aa = fw.x * 1.2;
+      float wR = 0.23 + 0.035 * sin(g.x * 2.3 + g.y * 1.7) + 0.02 * sin(g.x * 5.9 - g.y * 4.3), aa = fw.x * 1.2 + 0.03;
       float dW = mod(mk, 2.0), dE = mod(floor(mk / 2.0), 2.0), dN = mod(floor(mk / 4.0), 2.0), dS = mod(floor(mk / 8.0), 2.0);
       float sdf = length(l) - wR;
       if (dW > 0.5) sdf = min(sdf, max(abs(l.y) - wR, l.x));
@@ -278,7 +285,7 @@ const GRID_GLSL = `
     base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.13, 0.07, onWater) * uGridOn);
     return base;
   }`;
-const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !SMOOTH, roughness: 0.92, metalness: 0 });
+const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !SMOOTH && !MATTE, roughness: 0.92, metalness: 0 });
 terrainMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, gridU);
   sh.vertexShader = sh.vertexShader
@@ -433,10 +440,21 @@ for (let k = 0; k < 6000; k++) {
 }
 instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true);
 const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: GLOSSY ? 0.28 : 0.9 })) : propMat;
-const TG = BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
+const MPINE = [0x4F8A4A, 0x58944F, 0x62A057];
+const TG = MATTE ? ((v) => P.pineGeo(v ? [0x467F45, 0x4F8A4A, 0x58944F] : MPINE)) : BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
 instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true);
-instanced(P.pineGeo(), pines, propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
+instanced(P.pineGeo(MATTE ? MPINE : undefined), pines, propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
+if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
+  const tufts = [], stumps = [], carts = [];
+  for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
+    const t = W.tileAt(c, r); const [cx, cz] = W.tileCenter(c, r);
+    if (t === 'S' || t === 'A' || t === 'R' || t === 'K') for (let k = 0; k < 4; k++) if (R() < 0.55) { const x = cx + (R() - 0.5) * W.TILE * 0.9, z = cz + (R() - 0.5) * W.TILE * 0.9; tufts.push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6.28, s: 0.8 + R() * 0.7, tint: 0.9 + R() * 0.2 }); }
+    if (t === 'A' && R() < 0.3) for (const [ox, oz] of EDGE) if (R() < 0.15) { const x = cx + ox, z = cz + oz; stumps.push({ x, y: W.heightAt(x, z) - 0.03, z, ry: R() * 6, s: 0.8 + R() * 0.5 }); }
+    if (t === 'D' && R() < 0.7) { const a = R() * 6.28, x = cx + Math.cos(a) * W.TILE * 0.38, z = cz + Math.sin(a) * W.TILE * 0.38; carts.push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6.28, s: 0.9 }); }
+  }
+  instanced(P.tuftGeo(), tufts, propMatDS); instanced(P.stumpGeo(), stumps); instanced(P.cartGeo(), carts);
+}
 // village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
 const fences = [], lamps = [], pots = [];
 const yAt = (x, z) => W.heightAt(x, z) - 0.04;
@@ -571,9 +589,15 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { matte: 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
+  if (MATTE) { // softer late-afternoon light, gentle shadows
+    sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 34), THREE.MathUtils.degToRad(-58));
+    sun.position.copy(sunDir).multiplyScalar(360).add(HOME); sun.color.setHex(0xffdcb4); sun.intensity = 2.6; hemi.intensity = 0.75;
+    hemi.color.setHex(0xe8f0ff); hemi.groundColor.setHex(0x8a9a6a); renderer.toneMappingExposure = 0.92;
+    if (water) water.material.uniforms.uSunDir.value.copy(sunDir);
+  }
   if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
   if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
   if (VOXEL) { hemi.intensity *= 1.5; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.95; }); }
@@ -587,7 +611,7 @@ setTime('sore');
     }
     const v = document.createElement('div'); v.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 55%,rgba(30,15,5,.45))'; document.getElementById('app').appendChild(v);
   }
-  const NAMES = { lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria', voxel: 'Voxel' };
+  const NAMES = { matte: 'Matte', lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria', voxel: 'Voxel' };
   const b = document.getElementById('btn-style');
   if (b) { b.textContent = 'Gaya: ' + NAMES[STYLE]; b.onclick = () => { const n = STYLES[(STYLES.indexOf(STYLE) + 1) % STYLES.length]; try { localStorage.setItem('pw_style', n); } catch (e) {} const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
 }
