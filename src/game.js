@@ -47,7 +47,7 @@ export function initGame(ctx) {
       const s = SPR[T.sprite]; const h = T.hero ? HEIGHT.hero : (HEIGHT[type] || HEIGHT.unit); const w = h * s.w / s.h;
       const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
       const mat = new THREE.MeshBasicMaterial({ map: tex[T.sprite], alphaTest: 0.45, side: THREE.DoubleSide, color: new THREE.Color(1.12, 1.12, 1.12), transparent: false });
-      const m = new THREE.Mesh(geo, mat); u.vis = m; u.h = h; u.baseScale = 1; u.flip = team === 'red' ? -1 : 1; m.scale.x = u.flip; g.add(m);
+      const m = new THREE.Mesh(geo, mat); u.vis = m; u.h = h; u.baseScale = 1; u.flip = W.FORTS[team] && W.FORTS[team][0] > W.MID ? -1 : 1; m.scale.x = u.flip; g.add(m);
     }
     const blob = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
     blob.position.y = 0.08; g.add(blob); u.blob = blob;
@@ -151,13 +151,17 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ UI
   let state = 'pick', sel = null, moveSet = [], action = 'atk', turn = 1, animMode = 'full', skipStreak = 0, seenTypes = new Set();
-  function setTop() { $('turninfo').textContent = `Giliran ${turn} · ${state === 'ai' ? 'Merah (AI)' : 'Biru'}`; }
+  const TEAM_NAME = { blue: 'Pasukan biru (kamu)', red: 'Pasukan merah (AI)', green: 'Pasukan hijau (AI)', purple: 'Pasukan ungu (AI)', neutral: 'Lord netral' };
+  const TEAM_SHORT = { blue: 'Biru', red: 'Merah (AI)', green: 'Hijau (AI)', purple: 'Ungu (AI)' };
+  let aiTeam = 'red';
+  const alive = (team) => units.some((u) => !u.dead && u.team === team);
+  function setTop() { $('turninfo').textContent = `Giliran ${turn} · ${state === 'ai' ? TEAM_SHORT[aiTeam] : 'Biru'} · ${W.TEAMS.filter(alive).length} pasukan tersisa`; }
   function unitCard(u) {
     const el = $('unitcard'); if (!u) { el.classList.remove('on'); return; }
     const t = W.tileAt(u.c, u.r); const [mn, mx] = rangeOf(u);
     const spr = u.T.sprite ? `<img src="${SPR[u.T.sprite].src}" alt="">` : '';
     const td = terrainDef(u);
-    el.innerHTML = `${spr}<div><b>${u.T.name}</b><small>${u.team === 'blue' ? 'Pasukan biru' : u.team === 'red' ? 'Pasukan merah' : 'Lord netral'}</small>
+    el.innerHTML = `${spr}<div><b>${u.T.name}</b><small>${TEAM_NAME[u.team]}</small>
       <div class="bar"><i style="width:${(100 * u.hp) / u.maxHp}%"></i></div>
       <p>HP ${u.hp}/${u.maxHp} · ATK ${u.T.atk} · DEF ${u.T.def} · Gerak ${u.T.move} · Jarak ${mn === mx ? mn : mn + '–' + mx}</p>
       <p>${TERRAIN[t].name}${td ? ` (${td > 0 ? '+' : ''}${Math.round(td * 100)}% pertahanan)` : ''}</p></div>`;
@@ -267,7 +271,7 @@ export function initGame(ctx) {
     else { gridU.uHover.value.set(-9, -9); $('tileinfo').style.opacity = 0; }
   });
   $('battle').addEventListener('pointerdown', () => { if (state === 'battle' || battleOn) { skipping = true; skipStreak++; } });
-  $('btn-end').onclick = () => { if (state === 'player') aiTurn(); };
+  $('btn-end').onclick = () => { if (state === 'player') aiRound(); };
   $('btn-anim').onclick = (e) => { animMode = { full: 'fast', fast: 'off', off: 'full' }[animMode]; e.currentTarget.textContent = { full: 'Animasi: Lengkap', fast: 'Animasi: Cepat', off: 'Animasi: Mati' }[animMode]; };
 
   // ------------------------------------------------------------ movement
@@ -502,8 +506,8 @@ export function initGame(ctx) {
   }
 
   function checkEnd() {
-    const blue = units.some((u) => !u.dead && u.team === 'blue'), red = units.some((u) => !u.dead && u.team === 'red');
-    if (!red || !blue) { state = 'over'; $('result').textContent = !red ? 'Menang! Pasukan merah tumbang.' : 'Kalah. Pasukan biru tumbang.'; $('result').classList.add('on'); return true; }
+    const left = W.TEAMS.filter(alive);
+    if (!alive('blue') || left.length === 1) { state = 'over'; $('result').textContent = alive('blue') ? 'Menang! Semua pasukan lawan tumbang.' : 'Kalah. Pasukan biru tumbang.'; $('result').classList.add('on'); return true; }
     if (state === 'player' && units.filter((u) => u.team === 'blue' && !u.dead).every((u) => u.acted)) { $('btn-end').classList.add('pulse'); }
     return false;
   }
@@ -526,14 +530,22 @@ export function initGame(ctx) {
     const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
     return flyTo({ pos: ctr.clone().addScaledVector(dir, dist), target: ctr }, dur);
   }
-  async function aiTurn() {
-    state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); startSide('red');
-    const reds = units.filter((u) => u.team === 'red' && !u.dead);
+  async function aiRound() {
+    const playerView = { pos: camera.position.clone(), target: controls.target.clone() };
+    for (const t of ['red', 'green', 'purple']) { if (state === 'over') return; if (alive(t)) await aiTurn(t); }
+    if (state === 'over') return;
+    await flyTo(playerView, 0.9);
+    turn++; state = 'player'; startSide('blue'); setTop(); checkEnd();
+  }
+  async function aiTurn(team) {
+    aiTeam = team; state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); startSide(team);
+    const isFoe = (x) => !x.dead && x.team !== team && x.team !== 'neutral';
+    const reds = units.filter((u) => u.team === team && !u.dead);
     const plans = [];
     for (const u of reds) {
       const { tiles } = reach(u); const spots = [[u.c, u.r], ...tiles];
       let best = null;
-      for (const [c, r] of spots) for (const e of units.filter((x) => !x.dead && x.team === 'blue')) {
+      for (const [c, r] of spots) for (const e of units.filter(isFoe)) {
         if (!canHit(u, e, c, r)) continue;
         const sk = u.T.skills.find((s, i) => !u.cd[i]) || null;
         const est = u.T.atk + (sk ? sk.bonus : 0) - e.T.def + (e.hp <= u.T.atk ? 20 : 0) - (canHitFrom(e, c, r) ? 3 : 0);
@@ -541,44 +553,51 @@ export function initGame(ctx) {
       }
       if (best) plans.push({ u, ...best });
       else {
-        const blues = units.filter((x) => !x.dead && x.team === 'blue'); if (!blues.length) continue;
+        const blues = units.filter(isFoe); if (!blues.length) continue;
         let tgt = [u.c, u.r], bd = 1e9;
         for (const [c, r] of tiles) { const d = Math.min(...blues.map((b) => Math.abs(b.c - c) + Math.abs(b.r - r))); if (d < bd) { bd = d; tgt = [c, r]; } }
         plans.push({ u, c: tgt[0], r: tgt[1] });
       }
     }
     // camera follows the enemy: first the group that moves, then each attacker, then back to the player's view
-    const playerView = { pos: camera.position.clone(), target: controls.target.clone() };
+    // only what the player can see is animated; everything hidden in the fog resolves instantly
+    const vis = (...cr) => { for (let i = 0; i < cr.length; i += 2) if (seen(cr[i], cr[i + 1])) return true; return false; };
     const movers = plans.filter((p) => !p.e && (p.c !== p.u.c || p.r !== p.u.r));
-    const seenMovers = movers.filter((p) => seen(p.u.c, p.u.r) || seen(p.c, p.r));
-    await viewOn(seenMovers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.9);
-    // non-attacking units move together, then attacks one by one with the camera
+    const seenMovers = movers.filter((p) => vis(p.u.c, p.u.r, p.c, p.r));
+    if (seenMovers.length) await viewOn(seenMovers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.9);
     const claimed = new Set();
-    await Promise.all(plans.filter((p) => !p.e).map((p) => { const k = p.c + ',' + p.r; if (claimed.has(k) || unitAt(p.c, p.r) && unitAt(p.c, p.r) !== p.u) return null; claimed.add(k); return walk(p.u, p.c, p.r); }));
+    await Promise.all(plans.filter((p) => !p.e).map((p) => {
+      const k = p.c + ',' + p.r; if (claimed.has(k) || unitAt(p.c, p.r) && unitAt(p.c, p.r) !== p.u) return null; claimed.add(k);
+      if (!vis(p.u.c, p.u.r, p.c, p.r)) { placeAt(p.u, p.c, p.r); return null; } return walk(p.u, p.c, p.r);
+    }));
     for (const p of plans.filter((q) => q.e)) {
       if (state === 'over' || p.u.dead || p.e.dead) continue;
-      await viewOn([[p.u.c, p.u.r], [p.c, p.r], [p.e.c, p.e.r]], 0.7);
-      if ((p.c !== p.u.c || p.r !== p.u.r) && !unitAt(p.c, p.r)) await walk(p.u, p.c, p.r);
+      const shown = vis(p.u.c, p.u.r, p.c, p.r, p.e.c, p.e.r) || p.e.team === 'blue';
+      if (shown) await viewOn([[p.u.c, p.u.r], [p.c, p.r], [p.e.c, p.e.r]], 0.7);
+      if ((p.c !== p.u.c || p.r !== p.u.r) && !unitAt(p.c, p.r)) { if (shown) await walk(p.u, p.c, p.r); else placeAt(p.u, p.c, p.r); }
       if (!canHit(p.u, p.e)) continue;
-      await attack(p.u, p.e, p.sk, true);
+      const keep = animMode; if (!shown) animMode = 'off';
+      try { await attack(p.u, p.e, p.sk, true); } finally { animMode = keep; }
       if (checkEnd()) return;
     }
-    await new Promise((r) => setTimeout(r, 400));
-    await flyTo(playerView, 0.9);
-    turn++; state = 'player'; startSide('blue'); setTop(); checkEnd();
+    if (seenMovers.length) await new Promise((r) => setTimeout(r, 300));
   }
   function canHitFrom(e, c, r) { const d = Math.abs(e.c - c) + Math.abs(e.r - r); const [mn, mx] = rangeOf(e); return d >= mn && d <= mx; }
 
   // ------------------------------------------------------------ setup + hero pick
   function spawn(blueHero) {
-    const others = HEROES.filter((h) => h !== blueHero); const redHero = params.get('red') || others[Math.floor(Math.random() * others.length)];
+    const pool = HEROES.filter((h) => h !== blueHero).sort(() => Math.random() - 0.5);
+    const heroOf = { blue: blueHero, red: params.get('red') || pool[0], green: pool[1 % pool.length], purple: pool[2 % pool.length] };
     const [fc, fr] = W.FORTS.blue;
     const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['pemanah', 0, 2], ['kebo', 3, 1], ['ketapel', -1, 0], ['kapal', -3, 0]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
     for (const [t, c, r] of lineup) {
       const fix = (u0, c0, r0) => { const T = TYPES[u0]; const probe = { T, team: '' }; if (canStand(probe, W.tileAt(c0, r0)) && !unitAt(c0, r0)) return [c0, r0];
         for (let d = 1; d < 7; d++) for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), -(d - Math.abs(dc))]) { const cc = c0 + dc, rr = r0 + dr; if (canStand(probe, W.tileAt(cc, rr)) && !unitAt(cc, rr)) return [cc, rr]; } return [c0, r0]; };
-      makeUnit(t, 'blue', ...fix(t, c, r));
-      const rt = t === blueHero ? redHero : t; makeUnit(rt, 'red', ...fix(rt, 2 * W.MID - c, r));
+      for (const team of W.TEAMS) {
+        const [tc, tr] = W.FORTS[team], dc = c - fc, dr = r - fr;
+        const ut = t === blueHero ? heroOf[team] : t;
+        makeUnit(ut, team, ...fix(ut, tc + (tc > W.MID ? -dc : dc), tr + (tr < W.FOLD_R ? -dr : dr)));
+      }
     }
     for (const [k, [c, r]] of Object.entries(W.LORD_TILES)) makeUnit(k, 'neutral', c, r);
     state = 'player'; setTop(); $('hud').classList.add('on');
@@ -622,7 +641,7 @@ export function initGame(ctx) {
       else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
       u.hpBar.visible = !battleOn && (u.hp < u.maxHp || u === sel); u.hpBar.position.y = u.h + 0.4 + fly;
     }
-    { const d = ctx.teamTex.image.data; d.fill(0); for (const u of units) if (!u.dead && u.g.visible !== false) { const i = (u.r * W.COLS + u.c) * 4; d[i + ({ blue: 0, red: 1, neutral: 2 }[u.team])] = u.acted ? 150 : 255; } ctx.teamTex.needsUpdate = true; }
+    { const d = ctx.teamTex.image.data; d.fill(0); for (const u of units) if (!u.dead && u.g.visible !== false) { const i = (u.r * W.COLS + u.c) * 4; d[i] = 40 * { blue: 1, red: 2, green: 3, purple: 4, neutral: 5 }[u.team]; d[i + 3] = u.acted ? 150 : 255; } ctx.teamTex.needsUpdate = true; }
     if (shakeAmt > 0) { camera.position.x += (Math.random() - 0.5) * shakeAmt; camera.position.y += (Math.random() - 0.5) * shakeAmt; shakeAmt = Math.max(0, shakeAmt - dt * 2.5); }
     for (let i = floaters.length - 1; i >= 0; i--) {
       const f = floaters[i]; f.t += dt; const k = f.t / f.life;

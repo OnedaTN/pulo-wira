@@ -73,7 +73,7 @@ controls.addEventListener('change', () => {
   const nx = lim(t.x, W.X0, W.X0 + W.COLS * W.TILE), nz = lim(t.z, W.Z0, W.Z0 + W.ROWS * W.TILE);
   if (nx !== t.x || nz !== t.z || t.y !== 0) { const d = new THREE.Vector3(nx - t.x, -t.y, nz - t.z); t.add(d); camera.position.add(d); }
 });
-const HOME = new THREE.Vector3(W.AXIS, 0, 0);
+const HOME = new THREE.Vector3(W.AXIS, 0, W.FZ);
 function homeView() {
   const portrait = innerHeight > innerWidth;
   const dist = portrait ? 560 : 370, pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
@@ -273,8 +273,9 @@ const GRID_GLSL = `
     float chk = mod(floor(g.x) + floor(g.y), 2.0);
     base *= mix(1.0, 0.975, chk * (1.0 - onWater));
     vec4 tm = texture2D(uTeamTex, (floor(g) + 0.5) / uDims);
-    vec3 tcol = tm.r * vec3(0.18, 0.49, 0.94) + tm.g * vec3(0.88, 0.29, 0.25) + tm.b * vec3(0.96, 0.72, 0.24);
-    float tA = max(max(tm.r, tm.g), tm.b);
+    float tid = floor(tm.r * 255.0 / 40.0 + 0.5); // 1 blue, 2 red, 3 green, 4 purple, 5 neutral
+    vec3 tcol = tid < 1.5 ? vec3(0.18, 0.49, 0.94) : tid < 2.5 ? vec3(0.88, 0.29, 0.25) : tid < 3.5 ? vec3(0.20, 0.70, 0.32) : tid < 4.5 ? vec3(0.58, 0.33, 0.86) : vec3(0.96, 0.72, 0.24);
+    float tA = tid > 0.5 ? tm.a : 0.0;
     base = mix(base, tcol, tA * (0.55 + rim * 0.4));
     base = mix(base, vec3(0.55, 0.85, 1.0), st.r * (0.5 + rim * 0.45) * pulse);
     base = mix(base, vec3(1.0, 0.36, 0.28), st.g * (0.34 + rim * 0.45) * pulse);
@@ -499,10 +500,10 @@ for (const m of candiList) for (const s of [-1, 1]) {
   pole.position.set(x, y + 0.7, z); fl.position.set(x, y + 1.6, z); scene.add(pole, fl); torches.push(fl);
 }
 // forts
-for (const team of ['blue', 'red']) {
+for (const team of W.TEAMS) {
   const [c, r] = W.FORTS[team]; const [x, z] = W.tileCenter(c, r);
-  const m = new THREE.Mesh(P.fortGeo(team === 'blue' ? 0x2F7DF0 : 0xE04B3F), propMat);
-  m.scale.setScalar(0.86); m.position.set(x, W.heightAt(x, z) - 0.05, z); m.rotation.y = team === 'blue' ? Math.PI / 2 : -Math.PI / 2;
+  const m = new THREE.Mesh(P.fortGeo({ blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 }[team]), propMat);
+  m.scale.setScalar(0.86); m.position.set(x, W.heightAt(x, z) - 0.05, z); m.rotation.y = c < W.MID ? Math.PI / 2 : -Math.PI / 2;
   m.castShadow = m.receiveShadow = true; scene.add(m);
 }
 // bridges
@@ -560,7 +561,7 @@ for (const [cx, cz, rx, rz, y, sp, n] of [[4, -8, 90, 66, 26, 0.055, 7], [-26, 1
 const boatGeo = P.sailboatGeo(); const boats = [];
 for (const [rx, rz, sp, a0] of [[158, 125, 0.013, 0], [158, 125, 0.013, 3.2], [180, 145, -0.01, 1.4], [180, 145, -0.01, 4.6], [140, 116, 0.016, 2.3], [140, 116, -0.015, 5.4]]) {
   const m = new THREE.Mesh(boatGeo, propMatDS); m.castShadow = true; m.scale.setScalar(1.2); scene.add(m);
-  boats.push({ m, cx: W.AXIS, cz: 0, rx, rz, sp, a: a0 });
+  boats.push({ m, cx: W.AXIS, cz: W.FZ, rx, rz, sp, a: a0 });
 }
 
 // ---------------------------------------------------------------- post

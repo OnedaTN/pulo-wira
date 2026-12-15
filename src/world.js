@@ -8,12 +8,17 @@ export const TILE = 3;
 export const SC = 1.3; // island scale vs v3
 export const HS = 1.5; // highland scale (volcano, terraces, mesa)
 export const K = 1.3; // v5: whole island scaled again; shape functions work in v4 space (/K)
-export const COLS = 81, ROWS = 60;
+export const COLS = 81, ROWS = 61;
+export const FOLD_R = 30; // 4-player board: the southern half is mirrored north across this row (through the volcano)
 export const MID = 40; // mirror column
-export const X0 = -117.5, Z0 = -91;
+export const X0 = -117.5, Z0 = -127;
+export const FZ = Z0 + FOLD_R * TILE + TILE / 2;
+const fz = (z) => FZ + Math.abs(z - FZ);
+export const mirrorR = (r) => 2 * FOLD_R - r;
 export const AXIS = 4; // world x of the mirror axis (centre of column MID)
-export const FORTS = { blue: [19, 35], red: [61, 35] };
-export const LORD_TILES = { nagaGunung: [40, 18], lordDarat: [40, 33], monsterBanyu: [40, 43] };
+export const FORTS = { blue: [19, 47], red: [61, 47], green: [19, 13], purple: [61, 13] };
+export const TEAMS = ['blue', 'red', 'green', 'purple'];
+export const LORD_TILES = { nagaGunung: [40, 30], lordDarat: [40, 45], monsterBanyu: [40, 5] };
 const ox = (x) => AXIS + (x - AXIS) / K, oz = (z) => z / K; // world -> v4 shape space
 const wx = (x) => AXIS + (x - AXIS) * K, wz = (z) => z * K; // v4 shape space -> world
 export const mirrorC = (c) => 2 * MID - c;
@@ -56,7 +61,7 @@ for (const pl of RIVERS) for (let i = 0; i < pl.length - 1; i++) {
     riverSet.add(t[0] + ',' + t[1]); prev = t;
   }
 }
-export const isRiver = (c, r) => riverSet.has(c + ',' + r);
+export const isRiver = (c, r) => riverSet.has(c + ',' + (r < FOLD_R ? mirrorR(r) : r));
 function tileField(x, z, pred) {
   const u = (x - X0) / TILE - 0.5, v = (z - Z0) / TILE - 0.5;
   const i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0;
@@ -77,6 +82,7 @@ const SANDBARS = [ // [ax, az, bx, bz] in mirrored x (mx), shallow walkable sand
   [62, 24, 80, 34], [30, 50, 34, 60],
 ];
 export function rawHeight(xw, zw) {
+  zw = fz(zw);
   const x = ox(xw), z = oz(zw);
   const mx = Math.abs(x - AXIS); // mirrored noise -> fair, symmetric coastline
   let d = Math.hypot((x - AXIS) / 68, (z - 1.3) / 52);
@@ -118,7 +124,7 @@ export function rawHeight(xw, zw) {
   return h;
 }
 
-export const GRID = { x0: -138, z0: -111, cell: 0.66, nx: 424, nz: 333 };
+export const GRID = { x0: -138, z0: -150, cell: 0.66, nx: 424, nz: 349 };
 let HG = null;
 export function buildHeightGrid() {
   const { x0, z0, cell, nx, nz } = GRID;
@@ -167,11 +173,11 @@ export function classify() {
   }
   const set = (c, r, t) => { MAP[r][c] = t; };
   for (const [c, r] of [FORTS.blue, FORTS.red]) set(c, r, 'F');
-  const vill = [[11, 13], [16, 26], [18, 15], [10, 26], [15, 19], [20, 22], [6, 20], [21, 8]].map(([c, r]) => [MID - Math.round((24 - c) * SC * K), Math.floor(((-52.5 + 3 * r) * SC * K - Z0) / TILE)]);
+  const vill = [[11, 13], [16, 26], [18, 15], [10, 26], [15, 19], [20, 22], [6, 20], [21, 8]].map(([c, r]) => [MID - Math.round((24 - c) * SC * K), Math.floor(((-52.5 + 3 * r) * SC * K - Z0) / TILE)]).map(([c, r]) => [c, FOLD_R + 1 + Math.abs(r - FOLD_R)]);
   const villages = [];
   for (const [vc, vr] of vill) {
     let best = null, bd = 1e9;
-    for (let r = 0; r < ROWS; r++) for (let c = 0; c < MID; c++) {
+    for (let r = FOLD_R + 1; r < ROWS; r++) for (let c = 0; c < MID; c++) {
       const t = MAP[r][c], tm = MAP[r][mirrorC(c)];
       if (!'SAKP'.includes(t) || !'SAKP'.includes(tm)) continue;
       if (villages.some(([a, b]) => Math.abs(a - c) + Math.abs(b - r) < 2)) continue;
@@ -186,7 +192,7 @@ export function classify() {
       open.sort((a, b) => a[0] - b[0]); const [d, c, r] = open.shift();
       if (c === to[0] && r === to[1]) break;
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nc = c + dc, nr = r + dr; if (!inGrid(nc, nr) || nc > MID) continue;
+        const nc = c + dc, nr = r + dr; if (!inGrid(nc, nr) || nc > MID || nr < FOLD_R) continue;
         const t = MAP[nr][nc]; if (t === 'W' && !isRiver(nc, nr)) continue;
         const nd = d + cost(t); if (nd < (dist.get(key(nc, nr)) ?? 1e9)) { dist.set(key(nc, nr), nd); prev.set(key(nc, nr), [c, r]); open.push([nd, nc, nr]); }
       }
@@ -201,6 +207,7 @@ export function classify() {
   road(FORTS.blue, LORD_TILES.lordDarat);
   for (const v of villages.slice(0, 6)) road(FORTS.blue, v);
   MAP[LORD_TILES.lordDarat[1]][LORD_TILES.lordDarat[0]] = 'K';
+  for (let r = 0; r < FOLD_R; r++) MAP[r] = MAP[mirrorR(r)].slice(); // exact 4-way symmetry
   return MAP;
 }
 
@@ -225,6 +232,7 @@ const MATTE_MAP = new Map([
   [0x8CC63F, 0x93BC5E], [0x4F7F33, 0x6B8F4C],
 ]);
 export function terrainColor(x, z, h, ny, out, hexToLin) {
+  z = fz(z);
   const slope = 1 - ny;
   const mx = Math.abs(x - AXIS);
   const nv = N2.fbm(mx * 0.09, z * 0.09, 3);
