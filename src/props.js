@@ -457,3 +457,46 @@ export function cartGeo() {
   parts.push(paint(T(new THREE.BoxGeometry(0.5, 0.18, 0.4), -0.1, 0.52, 0), 0xC9A15A));
   return merge(parts);
 }
+
+// jagged layered pine for the "padang" look: many thin tiers with saw-tooth rims
+export function pineGeoJag(cols = [0x24401F, 0x2F5228, 0x3D6531, 0x4E7A3A]) {
+  const parts = [];
+  parts.push(paint(T(new THREE.CylinderGeometry(0.07, 0.13, 1.4, 6), 0, 0.7, 0), 0x6B4A33));
+  const tiers = 7;
+  for (let i = 0; i < tiers; i++) {
+    const k = i / (tiers - 1), r = 1.15 * (1 - k * 0.82), h = 0.95 - k * 0.3, y = 1.0 + k * 2.6;
+    const g = new THREE.ConeGeometry(r, h, 14, 1, true);
+    const p = g.attributes.position;
+    for (let v = 0; v < p.count; v++) { if (p.getY(v) < 0) { const a = Math.atan2(p.getZ(v), p.getX(v)); const s = (Math.round(a / (Math.PI / 7)) % 2 === 0) ? 1.0 : 0.72; p.setX(v, p.getX(v) * s); p.setZ(v, p.getZ(v) * s); p.setY(v, p.getY(v) - (s > 0.9 ? 0.12 : 0)); } }
+    g.computeVertexNormals();
+    parts.push(paint(T(g, 0, y, 0), cols[Math.min(cols.length - 1, Math.floor(k * cols.length))], 0.12));
+  }
+  return merge(parts);
+}
+
+// grass clump: 5 tapered, slightly curved blades; tip colour lighter via vertex colour, normals face up for soft lighting
+export function grassClumpGeo() {
+  const pos = [], col = [], nor = [];
+  const base = new THREE.Color(0x2B4420), tip = new THREE.Color(0xA4BA5E);
+  for (let b = 0; b < 7; b++) {
+    const a = b * 2.4 + 0.3, ox = Math.cos(a * 1.7) * 0.26, oz = Math.sin(a * 1.3) * 0.26;
+    const h = 0.26 + (b % 3) * 0.07, w = 0.045, lean = 0.1 + (b % 2) * 0.07;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const P = (t, side) => [ox + px * w * side * (1 - t) + dx * lean * t * t, h * t, oz + pz * w * side * (1 - t) + dz * lean * t * t];
+    const q = [P(0, -1), P(0, 1), P(0.55, -1), P(0.55, 1), P(1, 0)];
+    const tris = [[0, 1, 2], [1, 3, 2], [2, 3, 4]];
+    for (const tr of tris) for (const i of tr) { pos.push(...q[i]); const t = q[i][1] / h; const c = base.clone().lerp(tip, Math.pow(t, 0.8)); col.push(c.r, c.g, c.b); nor.push(0, 1, 0); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+}
+
+export function flowerGeo(c = 0xF4F1E8) {
+  const parts = [];
+  parts.push(paint(T(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 3), 0, 0.16, 0), 0x4C6B2E));
+  parts.push(paint(T(new THREE.IcosahedronGeometry(0.06, 0), 0, 0.34, 0), c));
+  return merge(parts);
+}

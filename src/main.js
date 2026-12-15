@@ -14,11 +14,11 @@ const PW = (window.PW = {});
 const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
-const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel', 'mungil'];
+const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel', 'mungil', 'padang'];
 let STYLE = params.get('style') || 'matte'; // default Matte; ?style= previews other looks
 if (!STYLES.includes(STYLE)) STYLE = 'matte';
-const MUNGIL = STYLE === 'mungil'; // tiny-planet preview: curved world, soft toon light, rounded props
-const MATTE = STYLE === 'matte' || STYLE === 'kartun' || STYLE === 'miniatur' || MUNGIL; // all previews share the matte ground and palette
+const MUNGIL = STYLE === 'mungil', PADANG = STYLE === 'padang'; // padang: semi-realistic meadow diorama // tiny-planet preview: curved world, soft toon light, rounded props
+const MATTE = STYLE === 'matte' || STYLE === 'kartun' || STYLE === 'miniatur' || MUNGIL || PADANG; // all previews share the matte ground and palette
 const TOON_GLSL = (STYLE === 'kartun' || MUNGIL) ? `
   { float dl = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
     float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
@@ -330,7 +330,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz; vGlow = glow;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
-    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
+    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= vec3(0.42, 0.52, 0.36);\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
@@ -504,9 +504,9 @@ for (let k = 0; k < 6000; k++) {
 }
 const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: GLOSSY ? 0.28 : 0.9 })) : propMat;
 const MPINE = [0x4F8A4A, 0x58944F, 0x62A057];
-const TG = COZY ? P.treeGeoSmooth : MATTE ? ((v) => P.pineGeo(v ? [0x467F45, 0x4F8A4A, 0x58944F] : MPINE)) : BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
+const TG = PADANG ? ((v) => P.pineGeoJag(v ? [0x1F381C, 0x2A4A24, 0x37592D, 0x456B37] : undefined)) : COZY ? P.treeGeoSmooth : MATTE ? ((v) => P.pineGeo(v ? [0x467F45, 0x4F8A4A, 0x58944F] : MPINE)) : BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
 instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true);
-instanced(COZY ? P.treeGeoSmooth(1) : P.pineGeo(MATTE ? MPINE : undefined), pines, COZY ? softMat : propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
+instanced(PADANG ? P.pineGeoJag() : COZY ? P.treeGeoSmooth(1) : P.pineGeo(MATTE ? MPINE : undefined), pines, COZY ? softMat : propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
 if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   const tufts = [], stumps = [], carts = [];
@@ -517,6 +517,31 @@ if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
     if (false && t === 'D') { const a = R() * 6.28, x = cx + Math.cos(a) * W.TILE * 0.38, z = cz + Math.sin(a) * W.TILE * 0.38; carts.push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6.28, s: 0.9 }); }
   }
   instanced(P.tuftGeo(), tufts, propMatDS); instanced(P.stumpGeo(), stumps); instanced(P.cartGeo(), carts);
+}
+if (PADANG) { // dense swaying meadow + wild flowers
+  const dense = isMobile ? 26 : 55, clumps = [], flowers = [[], []];
+  for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
+    const t = W.tileAt(c, r); if (!(t === 'S' || t === 'A' || t === 'K')) continue;
+    const [cx, cz] = W.tileCenter(c, r);
+    for (let k = 0; k < dense; k++) { const x = cx + (R() - 0.5) * W.TILE, z = cz + (R() - 0.5) * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.7 + R() * 0.55 }); }
+    if (R() < 0.45) for (let k = 0; k < 3; k++) { const x = cx + (R() - 0.5) * W.TILE, z = cz + (R() - 0.5) * W.TILE; flowers[R() < 0.7 ? 0 : 1].push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6, s: 0.8 + R() * 0.5 }); }
+  }
+  const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+  gm.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, gridU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vFW; varying float vPatch;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+        float sway = sin(uTime * 1.6 + ip.x * 0.35 + ip.z * 0.22) * 0.5 + sin(uTime * 2.7 + ip.x * 0.9) * 0.2;
+        transformed.x += sway * 0.13 * position.y * position.y * 6.0; transformed.z += sway * 0.06 * position.y * position.y * 6.0;
+        vPatch = sin(ip.x * 0.21 + sin(ip.z * 0.17) * 2.0) * cos(ip.z * 0.19 - ip.x * 0.05);`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fw = instanceMatrix * vec4(transformed, 1.0); vFW = (modelMatrix * fw).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; varying float vPatch;\n' + GRID_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.84), vec3(1.12, 1.08, 0.8), smoothstep(-0.3, 0.7, vPatch));')
+      .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
+  };
+  const gmesh = instanced(P.grassClumpGeo(), clumps, gm); if (gmesh) { gmesh.castShadow = false; }
+  instanced(P.flowerGeo(0xF4F1E8), flowers[0], propMat); instanced(P.flowerGeo(0xE58FA8), flowers[1], propMat);
 }
 // village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
 const fences = [], lamps = [], pots = [];
@@ -741,7 +766,7 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { mungil: 'saturate(1.3) brightness(1.06) contrast(1.02)', matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { padang: 'saturate(0.95) contrast(1.06) brightness(0.98)', mungil: 'saturate(1.3) brightness(1.06) contrast(1.02)', matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
   if (MATTE) { // softer late-afternoon light, gentle shadows
@@ -751,6 +776,7 @@ setTime('sore');
     if (water) water.material.uniforms.uSunDir.value.copy(sunDir);
   }
   if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
+  if (PADANG) { sun.intensity = 2.9; sun.color.setHex(0xfff0d6); hemi.intensity = 0.62; hemi.groundColor.setHex(0x4a5a32); if (water) { water.material.uniforms.uShallow.value.setHex(0x3FB9B0); water.material.uniforms.uDeep.value.setHex(0x1B6E78); } }
   if (MUNGIL) { hemi.intensity *= 1.55; sun.intensity = 2.3; hemi.groundColor.setHex(0xb0c890); renderer.toneMappingExposure = 1.0; }
   if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
   if (VOXEL) { hemi.intensity *= 1.5; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.95; }); }
@@ -766,7 +792,7 @@ setTime('sore');
   }
   const NAMES = { matte: 'Matte', lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria', voxel: 'Voxel' };
   const b = document.getElementById('btn-style');
-  if (b) { const LOOKS = ['matte', 'cozy', 'kartun', 'miniatur', 'mungil'], LN = { matte: 'Lowpoly', cozy: 'Cozy halus', kartun: 'Kartun cel-shading', miniatur: 'Miniatur diorama', mungil: 'Pulau Mungil' }; const cur = params.get('style') && LOOKS.includes(params.get('style')) ? params.get('style') : 'matte';
+  if (b) { const LOOKS = ['matte', 'cozy', 'kartun', 'miniatur', 'mungil', 'padang'], LN = { padang: 'Padang semi-realistis', matte: 'Lowpoly', cozy: 'Cozy halus', kartun: 'Kartun cel-shading', miniatur: 'Miniatur diorama', mungil: 'Pulau Mungil' }; const cur = params.get('style') && LOOKS.includes(params.get('style')) ? params.get('style') : 'matte';
     b.textContent = '🎨'; b.dataset.tip = '<b>Gaya visual: ' + LN[cur] + '</b>Ketuk untuk mencoba gaya berikutnya (halaman dimuat ulang).';
     b.onclick = () => { const n = LOOKS[(LOOKS.indexOf(cur) + 1) % LOOKS.length]; const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
 }
