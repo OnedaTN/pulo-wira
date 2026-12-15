@@ -34,7 +34,27 @@ controls.minDistance = 12; controls.maxDistance = 680;
 controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.1;
 controls.screenSpacePanning = false; controls.zoomToCursor = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: -1 }; // two fingers handled below
+// two-finger gesture: twist = rotate map, pinch = zoom, both fingers up/down = tilt
+{
+  const pts = new Map(); let prev = null;
+  const el = renderer.domElement;
+  const read = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(b.x - a.x, b.y - a.y), ang: Math.atan2(b.y - a.y, b.x - a.x), my: (a.y + b.y) / 2 }; };
+  el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); prev = pts.size === 2 ? read() : null; });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch' || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size !== 2 || !prev || !controls.enabled) return;
+    const cur = read(); let da = cur.ang - prev.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+    const off = new THREE.Vector3().subVectors(camera.position, controls.target); const sp = new THREE.Spherical().setFromVector3(off);
+    sp.theta += da;
+    sp.radius = THREE.MathUtils.clamp(sp.radius * (prev.d / Math.max(cur.d, 1)), controls.minDistance, controls.maxDistance);
+    sp.phi = THREE.MathUtils.clamp(sp.phi + (cur.my - prev.my) * 0.004, controls.minPolarAngle, controls.maxPolarAngle);
+    camera.position.copy(controls.target).add(off.setFromSpherical(sp)); camera.lookAt(controls.target);
+    prev = cur;
+  });
+  const up = (e) => { if (!pts.delete(e.pointerId)) return; prev = pts.size === 2 ? read() : null; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+}
 // keep the view over the board
 controls.addEventListener('change', () => {
   const t = controls.target, lim = (v, a, b) => Math.min(b, Math.max(a, v));
