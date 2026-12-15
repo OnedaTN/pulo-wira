@@ -245,6 +245,14 @@ const roadTex = (() => {
   }
   const tx = new THREE.DataTexture(d, W.COLS, W.ROWS, THREE.RGBAFormat); tx.needsUpdate = true; return tx;
 })();
+const yardTex = (() => { // padang: packed-earth yards between the houses of villages and keraton
+  const d = new Uint8Array(W.COLS * W.ROWS * 4);
+  const mark = (c, r, v) => { if (!W.inGrid(c, r) || !'SAKHRDF'.includes(W.tileAt(c, r))) return; const k = (r * W.COLS + c) * 4; d[k] = Math.max(d[k], v); };
+  for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) { const t = W.tileAt(c, r);
+    if (t === 'D') for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) mark(c + dc, r + dr, dc || dr ? 120 : 255);
+    if (t === 'F') for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) mark(c + dc, r + dr, Math.max(Math.abs(dc), Math.abs(dr)) === 2 ? 0 : Math.abs(dc) + Math.abs(dr) === 2 ? 140 : 235); }
+  const tx = new THREE.DataTexture(d, W.COLS, W.ROWS, THREE.RGBAFormat); tx.magFilter = tx.minFilter = THREE.LinearFilter; tx.needsUpdate = true; return tx;
+})();
 const tileTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4), W.COLS, W.ROWS, THREE.RGBAFormat);
 tileTex.needsUpdate = true;
 const teamTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4), W.COLS, W.ROWS, THREE.RGBAFormat);
@@ -254,11 +262,11 @@ fogTex.magFilter = fogTex.minFilter = THREE.LinearFilter; fogTex.needsUpdate = t
 const gridU = {
   uFogTex: { value: fogTex },
   uTeamTex: { value: teamTex }, uRoadTex: { value: roadTex }, uRoadOn: { value: MATTE ? 1 : 0 },
-  uGridOrigin: { value: new THREE.Vector2(W.X0, W.Z0) }, uTile: { value: W.TILE }, uDims: { value: new THREE.Vector2(W.COLS, W.ROWS) },
+  uGridOrigin: { value: new THREE.Vector2(W.X0, W.Z0) }, uTile: { value: W.TILE }, uYardTex: { value: yardTex }, uDims: { value: new THREE.Vector2(W.COLS, W.ROWS) },
   uGridOn: { value: 1 }, uHover: { value: new THREE.Vector2(-9, -9) }, uTileTex: { value: tileTex }, uTime: { value: 0 },
 };
 const GRID_GLSL = `
-  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform float uRoadOn; uniform sampler2D uFogTex; uniform float uTime;
+  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform float uRoadOn; uniform sampler2D uFogTex; uniform sampler2D uYardTex; uniform float uTime;
   float fhash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
   float fnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(fhash(i), fhash(i+vec2(1,0)), f.x), mix(fhash(i+vec2(0,1)), fhash(i+vec2(1,1)), f.x), f.y); }
   // kabut perang: unexplored = drifting dark cloud, explored = dimmed and desaturated
@@ -331,7 +339,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz; vGlow = glow;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
-    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= vec3(0.3, 0.4, 0.25);\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
+    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= vec3(0.2, 0.27, 0.15);\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);\n{ vec2 yg = (vWP.xz - uGridOrigin) / uTile; float yv = texture2D(uYardTex, yg / uDims).r + (fnoise(yg * 3.0) - 0.5) * 0.35; if (vWP.y > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.1, 0.06) * (0.8 + 0.35 * fnoise(yg * 11.0)), smoothstep(0.45, 0.62, yv)); }' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
@@ -441,7 +449,7 @@ function fogPatch(mat) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;\n' + GRID_GLSL)
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vFW'));
+      .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vFW') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.12 && diffuseColor.g > diffuseColor.b * 1.05) { float fl = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(0.07, 0.12, 0.05), vec3(0.22, 0.29, 0.12), clamp((fl - 0.15) * 2.4, 0.0, 1.0)); }' : ''));
   };
   return mat;
 }
@@ -520,7 +528,7 @@ if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   instanced(P.tuftGeo(), tufts, propMatDS); instanced(P.stumpGeo(), stumps); instanced(P.cartGeo(), carts);
 }
 if (PADANG) { // dense swaying meadow + wild flowers
-  const dense = isMobile ? 42 : 90, clumps = [], flowers = [[], []];
+  const dense = isMobile ? 64 : 130, clumps = [], flowers = [[], []];
   const rdat = roadTex.image.data;
   // same road shape as the ground shader (without its wobble): grass grows up to and slightly over the edge so the path sits in the meadow
   const roadSdf = (c, r, lx, ly) => { const k = (r * W.COLS + c) * 4; if (rdat[k + 3] < 128) return 9; const mk = Math.round(rdat[k] / 17), wR = 0.23;
@@ -529,10 +537,13 @@ if (PADANG) { // dense swaying meadow + wild flowers
     if (mk & 4) d = Math.min(d, Math.max(Math.abs(lx) - wR, ly)); if (mk & 8) d = Math.min(d, Math.max(Math.abs(lx) - wR, -ly));
     if (rdat[k + 1] > 25) { const qx = Math.abs(lx) - 0.3, qy = Math.abs(ly) - 0.3; d = Math.min(d, Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 0.06); }
     return d; };
+  const yd = yardTex.image.data, yAtT = (gx, gz) => { const fx = gx - 0.5, fz = gz - 0.5, x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
+    const v = (c, r) => (c < 0 || r < 0 || c >= W.COLS || r >= W.ROWS) ? 0 : yd[(r * W.COLS + c) * 4] / 255;
+    return (v(x0, z0) * (1 - tx) + v(x0 + 1, z0) * tx) * (1 - tz) + (v(x0, z0 + 1) * (1 - tx) + v(x0 + 1, z0 + 1) * tx) * tz; };
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
     const t = W.tileAt(c, r); if (!t || !'SAKHRD'.includes(t)) continue;
     const [cx, cz] = W.tileCenter(c, r);
-    for (let k = 0; k < dense; k++) { const lx = R() - 0.5, ly = R() - 0.5, x = cx + lx * W.TILE, z = cz + ly * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; const sd = roadSdf(c, r, lx, ly); if (sd < -0.015) continue; if (sd < 0.06 && R() < 0.4) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.7 + R() * 0.55 }); }
+    for (let k = 0; k < dense; k++) { const lx = R() - 0.5, ly = R() - 0.5, x = cx + lx * W.TILE, z = cz + ly * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; const sd = roadSdf(c, r, lx, ly); if (sd < -0.015) continue; const yv = yAtT(c + 0.5 + lx, r + 0.5 + ly); if (yv > 0.6 || (yv > 0.48 && R() < 0.7)) continue; if (sd < 0.04 && R() < 0.3) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.7 + R() * 0.55 }); }
     if (R() < 0.45) for (let k = 0; k < 3; k++) { const x = cx + (R() - 0.5) * W.TILE, z = cz + (R() - 0.5) * W.TILE; flowers[R() < 0.7 ? 0 : 1].push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6, s: 0.8 + R() * 0.5 }); }
   }
   const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
@@ -549,7 +560,10 @@ if (PADANG) { // dense swaying meadow + wild flowers
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.84), vec3(1.12, 1.08, 0.8), smoothstep(-0.3, 0.7, vPatch));')
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
   };
-  const gmesh = instanced(P.grassClumpGeo(), clumps, gm); if (gmesh) { gmesh.castShadow = false; }
+  // split the meadow into 6x6-tile chunks so the camera only draws the grass it can see
+  const geoG = P.grassClumpGeo(), chunks = new Map(), CH = 6 * W.TILE;
+  for (const cl of clumps) { const k = Math.floor(cl.x / CH) + ',' + Math.floor(cl.z / CH); if (!chunks.has(k)) chunks.set(k, []); chunks.get(k).push(cl); }
+  for (const list of chunks.values()) { const gmesh = instanced(geoG, list, gm); if (gmesh) { gmesh.castShadow = false; gmesh.computeBoundingSphere(); gmesh.boundingSphere.radius += 1; } }
   instanced(P.flowerGeo(0xF4F1E8), flowers[0], propMat); instanced(P.flowerGeo(0xE58FA8), flowers[1], propMat);
 }
 // village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
