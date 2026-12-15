@@ -15,7 +15,7 @@ const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
 const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel'];
-let STYLE = params.get('style') || (() => { try { return localStorage.getItem('pw_style'); } catch (e) { return null; } })() || 'matte';
+let STYLE = 'matte'; // style locked to Matte
 if (!STYLES.includes(STYLE)) STYLE = 'matte';
 const MATTE = STYLE === 'matte';
 const TOON_GLSL = STYLE === 'kartun' ? `
