@@ -1,4 +1,4 @@
-// Low-poly prop geometry (vertex-coloured, merged) for Pulo Wira.
+// Low-poly prop geometry (vertex-coloured, merged) for Tahta Nusa.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 

@@ -1,4 +1,6 @@
-# Pulo Wira
+# Tahta Nusa: Island Kingdoms
+
+_(sebelumnya bernama Pulo Wira)_
 
 Game strategi giliran di pulau tropis lowpoly, dibuat dengan Three.js. Ini masih pratinjau: peta 63×46, enam hero, tiga Lord netral, battle beranimasi, dan lawan AI.
 

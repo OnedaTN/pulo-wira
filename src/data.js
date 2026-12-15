@@ -1,4 +1,4 @@
-// Statistics and skills copied from the Pulo Wira brief (Bab 6–7, kode v4). Do not edit numbers.
+// Statistics and skills copied from the Tahta Nusa brief (Bab 6–7, kode v4). Do not edit numbers.
 // range: [min,max]. adv: type this unit is "Unggul atas".
 export const TYPES = {
   prajurit: { name: 'Prajurit Bambu Runcing', hp: 26, atk: 9, def: 3, move: 2, range: [1, 1], cost: 60, adv: ['kebo'], sprite: 'prajurit',
@@ -11,6 +11,16 @@ export const TYPES = {
     skills: [{ n: 'Watu Geni', cd: 2, bonus: 5, anim: 'proj' }, { n: 'Watu Pecah', cd: 3, bonus: 2, anim: 'rain', area: 5 }] },
   kapal: { name: 'Kapal Angkut Prau Kayu', hp: 34, atk: 6, def: 2, move: 3, range: [1, 1], cost: 130, adv: ['prajurit'], sprite: 'prau', boat: true,
     skills: [{ n: 'Panah Kapal', cd: 2, bonus: 4, anim: 'proj' }, { n: 'Ombak Dorong', cd: 3, bonus: 2, anim: 'wave', push: true, noCounter: true }] },
+  // support units added after the brief: healer, mage, scout
+  dukun: { name: 'Dukun Jamu', hp: 22, atk: 5, def: 2, move: 2, range: [1, 2], cost: 90, adv: ['ketapel'], sprite: 'dukun', aura: 4,
+    note: 'Pasif: awal giliran, teman dalam 2 petak pulih 4 HP',
+    skills: [{ n: 'Sembur Jamu', cd: 2, bonus: 2, anim: 'proj', heal: 5 }, { n: 'Doa Waras', cd: 3, bonus: 0, anim: 'shield', auraHeal: 8, noCounter: true }] },
+  resi: { name: 'Resi Pertapa', hp: 20, atk: 10, def: 1, move: 2, range: [1, 2], cost: 120, adv: ['prajurit'], sprite: 'resi', pierce: 0.6,
+    note: 'Sihir: mengabaikan 60% DEF lawan',
+    skills: [{ n: 'Ajian Geni', cd: 2, bonus: 4, anim: 'proj' }, { n: 'Sabda Petir', cd: 3, bonus: 3, anim: 'rain', area: 3, noCounter: true }] },
+  teliksandi: { name: 'Telik Sandi', hp: 16, atk: 7, def: 1, move: 4, range: [1, 1], cost: 70, adv: ['ketapel'], sprite: 'teliksandi', sight: 7,
+    note: 'Pengintai: jarak pandang 7 petak',
+    skills: [{ n: 'Tikam Senyap', cd: 2, bonus: 4, anim: 'lunge', noCounter: true }, { n: 'Asap Pengalih', cd: 3, bonus: 1, anim: 'shield', heal: 5 }] },
   // heroes
   gatotkaca: { name: 'Gatotkaca', hero: true, hp: 42, atk: 12, def: 5, move: 3, range: [1, 1], adv: ['kebo'], fly: true, sprite: 'gatotkaca',
     skills: [{ n: 'Tinju Brajamusti', cd: 3, bonus: 4, anim: 'lunge', push: true, noCounter: true }, { n: 'Terbang Brajamusti', cd: 4, bonus: 7, anim: 'spin' }] },
@@ -18,13 +28,8 @@ export const TYPES = {
     skills: [{ n: 'Kobaran Ekor', cd: 3, bonus: 4, anim: 'spin' }, { n: 'Lompat Api', cd: 3, bonus: 4, anim: 'lunge', push: true }] },
   arjuna: { name: 'Arjuna', hero: true, hp: 32, atk: 12, def: 2, move: 2, range: [2, 3], adv: ['prajurit'], sprite: 'arjuna', hillRange: true,
     skills: [{ n: 'Panah Pasopati', cd: 3, bonus: 4, anim: 'proj', area: 5 }, { n: 'Panah Seribu', cd: 4, bonus: 3, anim: 'rain', area: 4 }] },
-  srikandi: { name: 'Srikandi', hero: true, hp: 32, atk: 11, def: 2, move: 2, range: [2, 3], adv: ['prajurit'], sprite: 'srikandi',
-    skills: [{ n: 'Panah Srikandi', cd: 3, bonus: 4, anim: 'proj' }, { n: 'Hujan Panah Srikandi', cd: 4, bonus: 3, anim: 'rain', area: 4 }] },
   bima: { name: 'Bima', hero: true, hp: 46, atk: 13, def: 3, move: 1, range: [1, 1], adv: ['prajurit'], sprite: 'bima',
     skills: [{ n: 'Gada Rujakpolo', cd: 3, bonus: 5, anim: 'lunge', recoil: 3 }, { n: 'Amukan Bima', cd: 4, bonus: 8, anim: 'spin', recoil: 4 }] },
-  garuda: { name: 'Garuda', hero: true, hp: 38, atk: 11, def: 4, move: 3, range: [1, 1], adv: ['kebo'], fly: true, sprite: 'garuda', coast: true,
-    skills: [{ n: 'Sayap Garuda', cd: 3, bonus: 4, anim: 'spin', push: true }, { n: 'Badai Sayap', cd: 4, bonus: 3, anim: 'wave', area: 4 }] },
-  // neutral lords
   nagaGunung: { name: 'Lord Naga Gunung', lord: true, hp: 105, atk: 16, def: 7, move: 3, range: [1, 1], adv: ['prajurit'], fly: true, model: 'naga',
     skills: [{ n: 'Sembur Geni Gunung', cd: 3, bonus: 6, anim: 'wave', area: 4 }, { n: 'Terbang Amukan', cd: 4, bonus: 7, anim: 'spin' }] },
   lordDarat: { name: 'Lord Darat', lord: true, hp: 115, atk: 17, def: 8, move: 2, range: [1, 1], adv: ['prajurit'], model: 'golem',
@@ -32,7 +37,7 @@ export const TYPES = {
   monsterBanyu: { name: 'Lord Monster Banyu', lord: true, hp: 110, atk: 17, def: 6, move: 3, range: [1, 2], adv: ['kapal'], water: true, model: 'serpent',
     skills: [{ n: 'Sembur Monster', cd: 3, bonus: 6, anim: 'wave', area: 4 }, { n: 'Tsunami Monster', cd: 4, bonus: 4, anim: 'wave', push: true, noCounter: true }] },
 };
-export const HEROES = ['gatotkaca', 'anoman', 'arjuna', 'bima', 'srikandi', 'garuda'];
+export const HEROES = ['gatotkaca', 'anoman', 'arjuna', 'bima'];
 
 // Terrain (Bab 4). def = pertahanan bonus, cost = biaya gerak.
 // 'G' (kawah gunung) is a preview proposal: only flyers may enter.

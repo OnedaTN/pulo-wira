@@ -1,5 +1,7 @@
-// Pulo Wira — units, rules preview, battle animation, simple AI.
+// Tahta Nusa — units, rules preview, battle animation, simple AI.
 import SPR from './sprites.js';
+import { addUnitArt } from './unitart.js';
+addUnitArt(SPR);
 import { TYPES, HEROES, TERRAIN } from './data.js';
 import * as P from './props.js';
 
@@ -66,7 +68,7 @@ export function initGame(ctx) {
   // 0 = never seen, 1 = explored (dim, enemies hidden), 2 = in sight of a blue unit
   const fogOn = ctx.params.get('fog') !== '0';
   const explored = new Uint8Array(W.COLS * W.ROWS), sight = new Uint8Array(W.COLS * W.ROWS);
-  const visionOf = (u) => (u.T.hero ? 5 : u.type === 'pemanah' ? 5 : 4) + (isFly(u) ? 1 : 0) + ('HG'.includes(W.tileAt(u.c, u.r)) ? 1 : 0);
+  const visionOf = (u) => (u.T.sight || (u.T.hero ? 5 : u.type === 'pemanah' ? 5 : 4)) + (isFly(u) ? 1 : 0) + ('HG'.includes(W.tileAt(u.c, u.r)) ? 1 : 0);
   let fogKey = '';
   function refreshFog(force) {
     const blues = units.filter((u) => !u.dead && u.team === 'blue');
@@ -94,7 +96,7 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ rules helpers
   const dist = (a, b) => Math.abs(a.c - b.c) + Math.abs(a.r - b.r);
-  const classOf = (u) => ({ arjuna: 'pemanah', srikandi: 'pemanah' }[u.type] || u.type);
+  const classOf = (u) => ({ arjuna: 'pemanah' }[u.type] || u.type);
   function rangeOf(u, c = u.c, r = u.r) {
     let [mn, mxr] = u.T.range;
     if ((u.type === 'pemanah' || u.type === 'ketapel' || u.type === 'arjuna') && W.tileAt(c, r) === 'H') mxr += 1;
@@ -104,7 +106,7 @@ export function initGame(ctx) {
   function terrainDef(u) {
     const t = W.tileAt(u.c, u.r); let d = TERRAIN[t]?.def ?? 0;
     if (u.type === 'anoman' && t === 'A') d = 0.3;
-    if (t === 'P') d = u.type === 'garuda' ? 0.1 : isFly(u) || u.T.boat ? 0 : -0.1;
+    if (t === 'P') d = isFly(u) || u.T.boat ? 0 : -0.1;
     if (u.shield) d += 0.2;
     return d;
   }
@@ -113,7 +115,7 @@ export function initGame(ctx) {
     if (att.type === 'anoman' && W.tileAt(att.c, att.r) === 'A') atk += 3;
     const adv = att.T.adv.includes(classOf(def)) ? 1.25 : 1;
     const crit = Math.random() < 0.1;
-    const raw = atk * adv * (crit ? 1.5 : 1) * (0.9 + Math.random() * 0.2) - def.T.def;
+    const raw = atk * adv * (crit ? 1.5 : 1) * (0.9 + Math.random() * 0.2) - def.T.def * (1 - (att.T.pierce || 0));
     const dmg = Math.max(1, Math.round(raw * (1 - terrainDef(def))));
     return { dmg, crit, adv: adv > 1, bad: def.T.adv.includes(classOf(att)) };
   }
@@ -163,7 +165,7 @@ export function initGame(ctx) {
     const td = terrainDef(u);
     el.innerHTML = `${spr}<div><b>${u.T.name}</b><small>${TEAM_NAME[u.team]}</small>
       <div class="bar"><i style="width:${(100 * u.hp) / u.maxHp}%"></i></div>
-      <p>HP ${u.hp}/${u.maxHp} · ATK ${u.T.atk} · DEF ${u.T.def} · Gerak ${u.T.move} · Jarak ${mn === mx ? mn : mn + '–' + mx}</p>
+      <p>HP ${u.hp}/${u.maxHp} · ATK ${u.T.atk} · DEF ${u.T.def} · Gerak ${u.T.move} · Jarak ${mn === mx ? mn : mn + '–' + mx}</p>${u.T.note ? `<p>${u.T.note}</p>` : ''}
       <p>${TERRAIN[t].name}${td ? ` (${td > 0 ? '+' : ''}${Math.round(td * 100)}% pertahanan)` : ''}</p></div>`;
     el.classList.add('on');
   }
@@ -492,6 +494,7 @@ export function initGame(ctx) {
 
   async function postBattle(att, def, skill) {
     for (const u of [att, def]) { u.hpShown = u.hp; hpCanvas(u); u.shield = u.shield && u === att; if (u.hp <= 0 && !u.dead) kill(u); }
+    if (skill?.auraHeal && !att.dead) healAround(att, skill.auraHeal, 2);
     // push (dorong): move the defender one tile further if free
     if (skill?.push && !def.dead) {
       const dc = Math.sign(def.c - att.c), dr = Math.sign(def.r - att.r);
@@ -513,7 +516,13 @@ export function initGame(ctx) {
   }
 
   // ------------------------------------------------------------ turns + AI
+  function healAround(src, amt, rad) {
+    for (const u of units) if (!u.dead && u.team === src.team && Math.abs(u.c - src.c) + Math.abs(u.r - src.r) <= rad && u.hp < u.maxHp) {
+      const h = Math.min(amt, u.maxHp - u.hp); u.hp += h; u.hpShown = u.hp; hpCanvas(u); if (u.g.visible !== false) floatText(unitTop(u, 0.9), '+' + h, 'heal');
+    }
+  }
   function startSide(team) {
+    for (const u of units) if (u.team === team && !u.dead && u.T.aura) healAround(u, u.T.aura, 2);
     for (const u of units) if (u.team === team && !u.dead) {
       u.acted = false; u.moved = false; u.shield = false; u.cd = u.cd.map((v) => Math.max(0, v - 1)); if (u.vis.material.color && !u.T.model) u.vis.material.color.setScalar(1.12);
       const t = W.tileAt(u.c, u.r); const heal = t === 'D' ? 3 : t === 'F' ? 5 : 0;
@@ -589,7 +598,7 @@ export function initGame(ctx) {
     const pool = HEROES.filter((h) => h !== blueHero).sort(() => Math.random() - 0.5);
     const heroOf = { blue: blueHero, red: params.get('red') || pool[0], green: pool[1 % pool.length], purple: pool[2 % pool.length] };
     const [fc, fr] = W.FORTS.blue;
-    const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['pemanah', 0, 2], ['kebo', 3, 1], ['ketapel', -1, 0], ['kapal', -3, 0]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
+    const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['pemanah', 0, 2], ['kebo', 3, 1], ['ketapel', -1, 0], ['dukun', -1, 1], ['resi', -1, -1], ['teliksandi', 3, -1], ['kapal', -3, 0]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
     for (const [t, c, r] of lineup) {
       const fix = (u0, c0, r0) => { const T = TYPES[u0]; const probe = { T, team: '' }; if (canStand(probe, W.tileAt(c0, r0)) && !unitAt(c0, r0)) return [c0, r0];
         for (let d = 1; d < 7; d++) for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), -(d - Math.abs(dc))]) { const cc = c0 + dc, rr = r0 + dr; if (canStand(probe, W.tileAt(cc, rr)) && !unitAt(cc, rr)) return [cc, rr]; } return [c0, r0]; };

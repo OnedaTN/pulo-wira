@@ -1,4 +1,4 @@
-// Pulo Wira — Mode Standar island: whole island + sea is the 18x14 board.
+// Tahta Nusa — Mode Standar island: whole island + sea is the 18x14 board.
 import { makeSimplex } from './noise.js';
 
 const N = makeSimplex(1945);

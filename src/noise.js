@@ -1,4 +1,4 @@
-// Deterministic noise + RNG for Pulo Wira terrain.
+// Deterministic noise + RNG for Tahta Nusa terrain.
 export function rng(seed) {
   let a = seed >>> 0;
   return function () {
