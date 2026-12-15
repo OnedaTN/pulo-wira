@@ -339,7 +339,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz; vGlow = glow;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
-    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb *= vec3(0.2, 0.27, 0.15);\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);\n{ vec2 yg = (vWP.xz - uGridOrigin) / uTile; float yv = texture2D(uYardTex, yg / uDims).r + (fnoise(yg * 3.0) - 0.5) * 0.35; if (vWP.y > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.1, 0.06) * (0.8 + 0.35 * fnoise(yg * 11.0)), smoothstep(0.45, 0.62, yv)); }' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
+    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb = vec3(0.13, 0.15, 0.06) * (0.8 + 0.4 * fnoise(vWP.xz * 1.7));\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);\n{ vec2 yg = (vWP.xz - uGridOrigin) / uTile; float yv = texture2D(uYardTex, yg / uDims).r + (fnoise(yg * 3.0) - 0.5) * 0.35; if (vWP.y > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.15, 0.1, 0.06) * (0.8 + 0.35 * fnoise(yg * 11.0)), smoothstep(0.45, 0.62, yv)); }' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
@@ -528,7 +528,7 @@ if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   instanced(P.tuftGeo(), tufts, propMatDS); instanced(P.stumpGeo(), stumps); instanced(P.cartGeo(), carts);
 }
 if (PADANG) { // dense swaying meadow + wild flowers
-  const dense = isMobile ? 64 : 130, clumps = [], flowers = [[], []];
+  const dense = isMobile ? 80 : 150, clumps = [], flowers = [[], []];
   const rdat = roadTex.image.data;
   // same road shape as the ground shader (without its wobble): grass grows up to and slightly over the edge so the path sits in the meadow
   const roadSdf = (c, r, lx, ly) => { const k = (r * W.COLS + c) * 4; if (rdat[k + 3] < 128) return 9; const mk = Math.round(rdat[k] / 17), wR = 0.23;
@@ -581,9 +581,9 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   const road = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dc, dr]) => 'RBFD'.includes(W.tileAt(c + dc, r + dr) || '-'));
   const [fx, fz] = road[0] || [0, 1];
   const px = -fz, pz = fx; // perpendicular to the road direction
-  const C = 0.95;
+  const C = 1.05;
   // two small houses at the back corners, facing the plaza
-  if (!PADANG) for (const sgn of [-1, 1]) { const x = cx + (-fx + sgn * px) * C, z = cz + (-fz + sgn * pz) * C; addHouse(x, z, faceTo(cx - x, cz - z), (c + r + (sgn > 0 ? 1 : 0)) % 2, 0.62); }
+  if (!PADANG) for (const sgn of [-1, 1]) { const x = cx + (-fx + sgn * px) * C, z = cz + (-fz + sgn * pz) * C; addHouse(x, z, faceTo(cx - x, cz - z), (c + r + (sgn > 0 ? 1 : 0)) % 2, 0.8); }
   // lumbung and sumur at the front corners, by the road
   { const x = cx + (fx + px) * C, z = cz + (fz + pz) * C; lumbungs.push({ x, y: yAt(x, z), z, ry: faceTo(cx - x, cz - z), s: 1.0 }); }
   { const x = cx + (fx - px) * C, z = cz + (fz - pz) * C; sumurs.push({ x, y: yAt(x, z), z, ry: R() * 6, s: 0.95 }); }
@@ -596,12 +596,12 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const t = W.tileAt(c + dc, r + dr); if (!t || !LAND.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ux = Math.sign(dc) || (R() < 0.5 ? -1 : 1), uz = Math.sign(dr) || (R() < 0.5 ? -1 : 1);
-    if (R() < (PADANG ? 0.95 : dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 0.92, z = nz + uz * 0.92; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.6); }
+    if (R() < (PADANG ? 0.95 : dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 1.05, z = nz + uz * 1.05; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.78); }
     if (R() < 0.3) { const x = nx - ux * 0.95, z = nz + uz * 0.95; palms[(c + r) & 1].push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: (0.75 + R() * 0.25) * 0.62, tint: 0.9 + R() * 0.2 }); }
   }
   if (PADANG) for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) { // wider village: an outer ring of houses
     if (Math.max(Math.abs(dc), Math.abs(dr)) !== 2) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAK'.includes(t) || R() > 0.5) continue;
-    const [nx, nz] = W.tileCenter(c + dc, r + dr); const x = nx + Math.sign(dc) * 0.95, z = nz + Math.sign(dr) * 0.95; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc + r) & 1, 0.56);
+    const [nx, nz] = W.tileCenter(c + dc, r + dr); const x = nx + Math.sign(dc) * 1.05, z = nz + Math.sign(dr) * 1.05; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc + r) & 1, 0.72);
   }
 }
 instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]);
@@ -679,12 +679,12 @@ for (const team of W.TEAMS) {
   for (let dr = -FR; dr <= FR; dr++) for (let dc = -FR; dc <= FR; dc++) {
     if (!dc && !dr) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAKTHRD'.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ring = Math.max(Math.abs(dc), Math.abs(dr));
-    const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 0.95, cz = nz + uz * 0.95; // outer corner keeps the centre free
+    const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 1.05, cz = nz + uz * 1.05; // outer corner keeps the centre free
     if (t === 'R' || t === 'D') continue;
     const k = (c + dc + r + dr) & 1;
-    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.62 }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.95 }); }
-    else if (ring === 3) { if (R() < 0.6) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.56 }); }
-    else if (R() < (PADANG ? 0.85 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.6 });
+    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.8 }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.95 }); }
+    else if (ring === 3) { if (R() < 0.6) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.72 }); }
+    else if (R() < (PADANG ? 0.85 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.78 });
     else fortTrees.push({ x: cx, y: W.heightAt(cx, cz) - 0.08, z: cz, ry: R() * 6, s: 0.75 + R() * 0.3 });
   }
 }
