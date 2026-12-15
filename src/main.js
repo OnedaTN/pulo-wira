@@ -20,7 +20,7 @@ let quality = isMobile ? 1 : 2;
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.NeutralToneMapping;
 document.getElementById('app').appendChild(renderer.domElement);
 
@@ -112,43 +112,54 @@ W.classify();
 const HG = W.heightGrid();
 const { x0: GX0, z0: GZ0, cell: GC, nx: GNX, nz: GNZ } = W.GRID;
 function buildTerrain() {
-  const cells = GNX * GNZ;
-  const pos = new Float32Array(cells * 18), col = new Float32Array(cells * 18), glow = new Float32Array(cells * 6);
-  const w = GNX + 1, tmp = [0, 0, 0], cc = new THREE.Color();
+  // smooth-shaded, indexed heightfield with per-vertex colour: soft diorama look instead of faceted
+  const w = GNX + 1, n = w * (GNZ + 1);
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), glow = new Float32Array(n);
+  const cc = new THREE.Color(), tmp = [0, 0, 0];
   const hexToLin = (hex, out) => { cc.setHex(hex); out[0] = cc.r; out[1] = cc.g; out[2] = cc.b; };
-  const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
-  let p = 0, g = 0;
-  const tri = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
-    va.set(ax, ay, az); vb.set(bx, by, bz); vc.set(cx, cy, cz);
-    e1.subVectors(vb, va); e2.subVectors(vc, va); e1.cross(e2).normalize();
-    const gl = W.terrainColor((ax + bx + cx) / 3, (az + bz + cz) / 3, (ay + by + cy) / 3, Math.abs(e1.y), tmp, hexToLin);
-    for (let k = 0; k < 3; k++) { col[p + k * 3] = tmp[0]; col[p + k * 3 + 1] = tmp[1]; col[p + k * 3 + 2] = tmp[2]; glow[g + k] = gl; }
-    pos.set([ax, ay, az, bx, by, bz, cx, cy, cz], p); p += 9; g += 3;
-  };
+  const H = (i, j) => HG[Math.min(GNZ, Math.max(0, j)) * w + Math.min(GNX, Math.max(0, i))];
+  for (let j = 0; j <= GNZ; j++) for (let i = 0; i <= GNX; i++) {
+    const k = j * w + i, x = GX0 + i * GC, z = GZ0 + j * GC, h = HG[k];
+    const nx = H(i - 1, j) - H(i + 1, j), nz = H(i, j - 1) - H(i, j + 1), ny = 2 * GC;
+    const nyN = ny / Math.hypot(nx, ny, nz);
+    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
+    glow[k] = W.terrainColor(x, z, h, nyN, tmp, hexToLin);
+    col[k * 3] = tmp[0]; col[k * 3 + 1] = tmp[1]; col[k * 3 + 2] = tmp[2];
+  }
+  const idx = new Uint32Array(GNX * GNZ * 6); let p = 0;
   for (let j = 0; j < GNZ; j++) for (let i = 0; i < GNX; i++) {
-    const x = GX0 + i * GC, z = GZ0 + j * GC;
-    const a = HG[j * w + i], b = HG[j * w + i + 1], c = HG[(j + 1) * w + i], d = HG[(j + 1) * w + i + 1];
-    tri(x, a, z, x, c, z + GC, x + GC, b, z);
-    tri(x + GC, b, z, x, c, z + GC, x + GC, d, z + GC);
+    const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
+    idx[p++] = a; idx[p++] = c; idx[p++] = b; idx[p++] = b; idx[p++] = c; idx[p++] = d;
   }
   const geo = new THREE.BufferGeometry();
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
   geo.computeVertexNormals();
   return geo;
 }
+// road / plaza map for the shader: r = road links (W1 E2 N4 S8)/15, g = 1 village, 0.5 fort
+const roadTex = (() => {
+  const d = new Uint8Array(W.COLS * W.ROWS * 4); const rd = (q) => q === 'R' || q === 'B' || q === 'F' || q === 'D';
+  for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
+    const t = W.tileAt(c, r), k = (r * W.COLS + c) * 4; if (!rd(t)) continue;
+    const m = (rd(W.tileAt(c - 1, r)) ? 1 : 0) | (rd(W.tileAt(c + 1, r)) ? 2 : 0) | (rd(W.tileAt(c, r - 1)) ? 4 : 0) | (rd(W.tileAt(c, r + 1)) ? 8 : 0);
+    d[k] = m * 17; d[k + 1] = t === 'D' ? 255 : t === 'F' ? 128 : 0; d[k + 3] = 255;
+  }
+  const tx = new THREE.DataTexture(d, W.COLS, W.ROWS, THREE.RGBAFormat); tx.needsUpdate = true; return tx;
+})();
 const tileTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4), W.COLS, W.ROWS, THREE.RGBAFormat);
 tileTex.needsUpdate = true;
 const teamTex = new THREE.DataTexture(new Uint8Array(W.COLS * W.ROWS * 4), W.COLS, W.ROWS, THREE.RGBAFormat);
 teamTex.needsUpdate = true;
 const gridU = {
-  uTeamTex: { value: teamTex },
+  uTeamTex: { value: teamTex }, uRoadTex: { value: roadTex },
   uGridOrigin: { value: new THREE.Vector2(W.X0, W.Z0) }, uTile: { value: W.TILE }, uDims: { value: new THREE.Vector2(W.COLS, W.ROWS) },
   uGridOn: { value: 1 }, uHover: { value: new THREE.Vector2(-9, -9) }, uTileTex: { value: tileTex }, uTime: { value: 0 },
 };
 const GRID_GLSL = `
-  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform float uTime;
+  uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uGridOn; uniform vec2 uHover; uniform sampler2D uTileTex; uniform sampler2D uTeamTex; uniform sampler2D uRoadTex; uniform float uTime;
   vec3 gridShade(vec3 base, vec3 wp, float onWater) {
     vec2 g = (wp.xz - uGridOrigin) / uTile;
     if (g.x <= 0.0 || g.y <= 0.0 || g.x >= uDims.x || g.y >= uDims.y) return base;
@@ -161,6 +172,25 @@ const GRID_GLSL = `
     float m = max(f.x, f.y);
     float rim = smoothstep(0.30, 0.46, m);
     float pulse = 0.85 + 0.15 * sin(uTime * 3.0);
+    // roads and plazas drawn per pixel: crisp and smooth at any zoom
+    vec4 rt = texture2D(uRoadTex, (floor(g) + 0.5) / uDims);
+    if (rt.a > 0.5 && onWater < 0.5) {
+      vec2 l = fract(g) - 0.5; float mk = floor(rt.r * 15.0 + 0.5);
+      float wR = 0.17, aa = fw.x * 1.2;
+      float dW = mod(mk, 2.0), dE = mod(floor(mk / 2.0), 2.0), dN = mod(floor(mk / 4.0), 2.0), dS = mod(floor(mk / 8.0), 2.0);
+      float sdf = length(l) - wR;
+      if (dW > 0.5) sdf = min(sdf, max(abs(l.y) - wR, l.x));
+      if (dE > 0.5) sdf = min(sdf, max(abs(l.y) - wR, -l.x));
+      if (dN > 0.5) sdf = min(sdf, max(abs(l.x) - wR, l.y));
+      if (dS > 0.5) sdf = min(sdf, max(abs(l.x) - wR, -l.y));
+      vec2 q = abs(l) - 0.3; float plaza = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.06;
+      if (rt.g > 0.1) sdf = min(sdf, plaza);
+      vec3 roadC = rt.g > 0.7 ? vec3(0.80, 0.68, 0.45) : rt.g > 0.3 ? vec3(0.62, 0.60, 0.56) : vec3(0.78, 0.60, 0.36);
+      float edge = 1.0 - smoothstep(-aa, aa, sdf);
+      float border = (1.0 - smoothstep(-aa, aa, sdf - 0.035)) - edge;
+      base = mix(base, base * 0.82, border * 0.6);
+      base = mix(base, roadC * (0.97 + 0.03 * sin(g.x * 9.0) * sin(g.y * 7.0)), edge);
+    }
     float chk = mod(floor(g.x) + floor(g.y), 2.0);
     base *= mix(1.0, 0.975, chk * (1.0 - onWater));
     vec4 tm = texture2D(uTeamTex, (floor(g) + 0.5) / uDims);
@@ -176,7 +206,7 @@ const GRID_GLSL = `
     base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.13, 0.07, onWater) * uGridOn);
     return base;
   }`;
-const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
+const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: false, roughness: 0.95, metalness: 0 });
 terrainMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, gridU);
   sh.vertexShader = sh.vertexShader
@@ -303,8 +333,9 @@ for (let k = 0; k < 6000; k++) {
   if (h < -0.3 && h > -2.5 && R() < 0.03) rocks[k % 3].push({ x, y: h + 0.15, z, ry: R() * 6, s: 0.5 + R() * 0.8, tint: 0.8 + R() * 0.2 });
 }
 instanced(P.palmGeo(0), palms[0], propMatDS); instanced(P.palmGeo(1), palms[1], propMatDS);
-instanced(P.treeGeo(0), trees[0]); instanced(P.treeGeo(1), trees[1]);
-instanced(P.pineGeo(), pines); instanced(P.bushGeo(), bushes);
+const softMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+instanced(P.treeGeo(0), trees[0], softMat); instanced(P.treeGeo(1), trees[1], softMat);
+instanced(P.pineGeo(), pines); instanced(P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
 instanced(P.houseGeo(0x7A4A2A), houses[0]); instanced(P.houseGeo(0xA5452E), houses[1]);
 

@@ -16,10 +16,18 @@ export function paint(geo, hex, jitter = 0) {
   if (geo.attributes.uv) geo.deleteAttribute('uv');
   return geo;
 }
-export function merge(parts) {
-  const g = mergeGeometries(parts.map((p) => { const q = p.index ? p.toNonIndexed() : p; if (q.attributes.uv) q.deleteAttribute('uv'); if (q.attributes.normal) q.deleteAttribute('normal'); return q; }));
-  g.computeVertexNormals();
+export function merge(parts, keepNormals = false) {
+  const g = mergeGeometries(parts.map((p) => { const q = p.index ? p.toNonIndexed() : p; if (q.attributes.uv) q.deleteAttribute('uv'); if (!keepNormals && q.attributes.normal) q.deleteAttribute('normal'); return q; }));
+  if (!keepNormals) g.computeVertexNormals();
   return g;
+}
+// soft round blob (smooth radial normals) for canopies and bushes
+function blob(r, x, y, z, hex, sy = 1) {
+  const g = paint(new THREE.IcosahedronGeometry(r, 1), hex, 0.06);
+  const pos = g.attributes.position, nrm = new Float32Array(pos.count * 3), v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).normalize(); nrm.set([v.x, v.y, v.z], i * 3); }
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.scale(1, sy, 1); g.translate(x, y, z); return g;
 }
 const T = (g, x, y, z) => { g.translate(x, y, z); return g; };
 
@@ -55,17 +63,13 @@ export function palmGeo(variant = 0) {
 
 export function treeGeo(variant = 0) {
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.14, 0.24, 1.5, 5);
-  parts.push(paint(T(trunk, 0, 0.75, 0), 0x6B4A2E));
-  const greens = variant === 0 ? [0x3F8F3A, 0x4E9F3D, 0x37813A] : [0x2E7D4F, 0x3A8B4E, 0x266B43];
-  const blobs = [[0, 2.1, 0, 1.25], [0.75, 1.7, 0.3, 0.85], [-0.65, 1.8, -0.25, 0.9], [0.1, 2.7, -0.2, 0.8]];
-  blobs.forEach(([x, y, z, r], i) => {
-    const g = new THREE.IcosahedronGeometry(r, 0);
-    g.rotateY(i); parts.push(paint(T(g, x, y, z), greens[i % 3], 0.18));
-  });
-  return merge(parts);
+  parts.push(paint(T(new THREE.CylinderGeometry(0.13, 0.2, 1.5, 7), 0, 0.75, 0), 0x8A5A36));
+  const greens = variant === 0 ? [0x6CBF4A, 0x7ACB52, 0x5FB043] : [0x4FA54A, 0x5DB352, 0x46984A];
+  const blobs = variant === 0 ? [[0, 2.15, 0, 1.2], [0.7, 1.8, 0.35, 0.8], [-0.6, 1.85, -0.25, 0.85]] : [[0, 2.3, 0, 1.15], [0.1, 3.0, 0.05, 0.75]];
+  blobs.forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, greens[i % 3], 0.92)));
+  if (variant === 0) for (const [x, y, z] of [[0.75, 2.3, 0.85], [-0.9, 2.0, 0.6], [0.35, 1.6, 1.05], [-0.4, 2.9, 0.5], [1.05, 1.75, -0.3]]) parts.push(blob(0.13, x, y, z, 0xF08A3A));
+  return merge(parts, true);
 }
-
 export function pineGeo() {
   const parts = [];
   parts.push(paint(T(new THREE.CylinderGeometry(0.1, 0.16, 1.2, 5), 0, 0.6, 0), 0x5A3E28));
@@ -77,9 +81,8 @@ export function pineGeo() {
 
 export function bushGeo() {
   const parts = [];
-  [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) =>
-    parts.push(paint(T(new THREE.IcosahedronGeometry(r, 0), x, y, z), [0x4E9F3D, 0x5DB04B, 0x3E8E3F][i], 0.2)));
-  return merge(parts);
+  [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, [0x6CBF4A, 0x7ACB52, 0x5DB04B][i], 0.85)));
+  return merge(parts, true);
 }
 
 export function rockGeo(seed = 0, hex = 0x77706A) {
