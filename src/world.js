@@ -7,18 +7,18 @@ const N2 = makeSimplex(17081945);
 export const TILE = 3;
 export const SC = 1.3; // island scale vs v3
 export const HS = 1.5; // highland scale (volcano, terraces, mesa)
-export const K = 1.3; // v5: whole island scaled again; shape functions work in v4 space (/K)
-export const COLS = 81, ROWS = 61;
-export const FOLD_R = 30; // 4-player board: the southern half is mirrored north across this row (through the volcano)
-export const MID = 40; // mirror column
-export const X0 = -117.5, Z0 = -127;
-export const FZ = Z0 + FOLD_R * TILE + TILE / 2;
+export const K = 0.65; // v5: whole island scaled again; shape functions work in v4 space (/K)
+export const COLS = 41, ROWS = 31;
+export const FOLD_R = 15; // 4-player board: the southern half is mirrored north across this row (through the volcano)
+export const MID = 20; // mirror column
+export const X0 = 4 - 1.5 - MID * TILE, FZ = -28 * K, Z0 = FZ - 1.5 - FOLD_R * TILE;
 const fz = (z) => FZ + Math.abs(z - FZ);
 export const mirrorR = (r) => 2 * FOLD_R - r;
 export const AXIS = 4; // world x of the mirror axis (centre of column MID)
-export const FORTS = { blue: [19, 47], red: [61, 47], green: [19, 13], purple: [61, 13] };
+export const FORTS = { blue: [10, 23], red: [30, 23], green: [10, 7], purple: [30, 7] };
 export const TEAMS = ['blue', 'red', 'green', 'purple'];
-export const LORD_TILES = { nagaGunung: [40, 30], lordDarat: [40, 45], monsterBanyu: [40, 5] };
+// 5 symmetric Lord spots: Naga in the centre, two Banyu (north/south bays), two Darat (west/east plains)
+export const LORDS = [['nagaGunung', 20, 15], ['monsterBanyu', 20, 3], ['monsterBanyu', 20, 27], ['lordDarat', 13, 15], ['lordDarat', 27, 15]];
 const ox = (x) => AXIS + (x - AXIS) / K, oz = (z) => z / K; // world -> v4 shape space
 const wx = (x) => AXIS + (x - AXIS) * K, wz = (z) => z * K; // v4 shape space -> world
 export const mirrorC = (c) => 2 * MID - c;
@@ -124,7 +124,7 @@ export function rawHeight(xw, zw) {
   return h;
 }
 
-export const GRID = { x0: -138, z0: -150, cell: 0.66, nx: 424, nz: 349 };
+export const GRID = { x0: -75, z0: -88, cell: 0.5, nx: 316, nz: 252 };
 let HG = null;
 export function buildHeightGrid() {
   const { x0, z0, cell, nx, nz } = GRID;
@@ -133,7 +133,11 @@ export function buildHeightGrid() {
   return HG;
 }
 export function heightGrid() { return HG; }
+let TOPS = null; // per-tile block tops (block terrain): land tiles stand flat on their block
+export function setTops(t) { TOPS = t; }
+export const topAt = (c, r) => (TOPS && inGrid(c, r) ? TOPS[r * COLS + c] : null);
 export function heightAt(x, z) {
+  if (TOPS) { const t = worldToTile(x, z); if (t) { const v = TOPS[t[1] * COLS + t[0]]; if (v != null) return v; } }
   const { x0, z0, cell, nx, nz } = GRID;
   const u = clamp((x - x0) / cell, 0, nx - 1e-4), v = clamp((z - z0) / cell, 0, nz - 1e-4);
   const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, w = nx + 1;
@@ -175,7 +179,7 @@ export function classify() {
   for (const [c, r] of [FORTS.blue, FORTS.red]) set(c, r, 'F');
   const vill = [[11, 13], [16, 26], [18, 15], [10, 26], [15, 19], [20, 22], [6, 20], [21, 8]].map(([c, r]) => [MID - Math.round((24 - c) * SC * K), Math.floor(((-52.5 + 3 * r) * SC * K - Z0) / TILE)]).map(([c, r]) => [c, FOLD_R + 1 + Math.abs(r - FOLD_R)]);
   const villages = [];
-  for (const [vc, vr] of vill) {
+  for (const [vc, vr] of vill.slice(0, 5)) {
     let best = null, bd = 1e9;
     for (let r = FOLD_R + 1; r < ROWS; r++) for (let c = 0; c < MID; c++) {
       const t = MAP[r][c], tm = MAP[r][mirrorC(c)];
@@ -204,9 +208,10 @@ export function classify() {
       if (t === 'W') MAP[mr][mc] = 'B'; else if (!'DFBG'.includes(t)) MAP[mr][mc] = 'R';
     }
   };
-  road(FORTS.blue, LORD_TILES.lordDarat);
+  road(FORTS.blue, [13, 15]);
   for (const v of villages.slice(0, 6)) road(FORTS.blue, v);
-  MAP[LORD_TILES.lordDarat[1]][LORD_TILES.lordDarat[0]] = 'K';
+  MAP[15][13] = 'K';
+  for (let r = FOLD_R; r < ROWS; r++) for (let c = MID + 1; c < COLS; c++) MAP[r][c] = MAP[r][mirrorC(c)]; // exact east-west mirror
   for (let r = 0; r < FOLD_R; r++) MAP[r] = MAP[mirrorR(r)].slice(); // exact 4-way symmetry
   return MAP;
 }

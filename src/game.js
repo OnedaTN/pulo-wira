@@ -67,23 +67,28 @@ export function initGame(ctx) {
   // ------------------------------------------------------------ fog of war (kabut perang)
   // 0 = never seen, 1 = explored (dim, enemies hidden), 2 = in sight of a blue unit
   const fogOn = ctx.params.get('fog') !== '0';
-  const explored = new Uint8Array(W.COLS * W.ROWS), sight = new Uint8Array(W.COLS * W.ROWS);
+  const explored = new Uint8Array(W.COLS * W.ROWS), sight = new Uint8Array(W.COLS * W.ROWS), birdSeen = new Map();
   const visionOf = (u) => (u.T.sight || (u.T.hero ? 5 : u.type === 'pemanah' ? 5 : 4)) + (isFly(u) ? 1 : 0) + ('HG'.includes(W.tileAt(u.c, u.r)) ? 1 : 0);
   let fogKey = '';
   function refreshFog(force) {
     const blues = units.filter((u) => !u.dead && u.team === 'blue');
-    const key = blues.map((u) => u.c + ',' + u.r).join('|');
+    const key = blues.map((u) => u.id + ':' + u.c + ',' + u.r).join('|');
     if (key === fogKey && !force) return; fogKey = key;
     sight.fill(0);
-    const mark = (c, r, v) => { if (W.inGrid(c, r)) { sight[r * W.COLS + c] = 1; explored[r * W.COLS + c] = 1; } };
-    for (const u of blues) { const R0 = visionOf(u); for (let dr = -R0; dr <= R0; dr++) for (let dc = -R0; dc <= R0; dc++) if (dc * dc + dr * dr <= R0 * R0 + 1) mark(u.c + dc, u.r + dr); }
-    { const [fc, fr] = W.FORTS.blue; for (let dr = -3; dr <= 3; dr++) for (let dc = -3; dc <= 3; dc++) mark(fc + dc, fr + dr); }
+    // ground units remember what they saw; a bird's memory dies with the bird
+    for (const u of blues) {
+      let mem = explored; if (u.T.scout) { if (!birdSeen.has(u.id)) birdSeen.set(u.id, new Uint8Array(W.COLS * W.ROWS)); mem = birdSeen.get(u.id); }
+      const R0 = visionOf(u); for (let dr = -R0; dr <= R0; dr++) for (let dc = -R0; dc <= R0; dc++) if (dc * dc + dr * dr <= R0 * R0 + 1) { const c = u.c + dc, r = u.r + dr; if (W.inGrid(c, r)) { sight[r * W.COLS + c] = 1; mem[r * W.COLS + c] = 1; } }
+    }
+    { const [fc, fr] = W.FORTS.blue; for (let dr = -3; dr <= 3; dr++) for (let dc = -3; dc <= 3; dc++) if (W.inGrid(fc + dc, fr + dr)) { sight[(fr + dr) * W.COLS + fc + dc] = 1; explored[(fr + dr) * W.COLS + fc + dc] = 1; } }
+    for (const [id] of birdSeen) if (!blues.some((u) => u.id === id)) birdSeen.delete(id);
     const d = ctx.fogTex.image.data;
-    for (let i = 0; i < sight.length; i++) d[i * 4] = !fogOn ? 255 : sight[i] ? 255 : explored[i] ? 120 : 0;
+    for (let i = 0; i < sight.length; i++) { let ex = explored[i]; if (!ex) for (const m of birdSeen.values()) if (m[i]) { ex = 1; break; } d[i * 4] = !fogOn ? 255 : sight[i] ? 255 : ex ? 120 : 0; }
     ctx.fogTex.needsUpdate = true;
   }
   const seen = (c, r) => !fogOn || sight[r * W.COLS + c] === 1;
-  function applyFogToUnits() { for (const u of units) if (!u.dead && u.team !== 'blue') u.g.visible = seen(u.c, u.r); }
+  const radarSeen = (u) => (u.revealed || 0) >= turn;
+  function applyFogToUnits() { for (const u of units) if (!u.dead && u.team !== 'blue') u.g.visible = seen(u.c, u.r) && (!u.T.scout || radarSeen(u)); }
   window.PW_fog = { explored, sight };
   const isFly = (u) => !!u.T.fly;
   const canStand = (u, t) => {
@@ -102,7 +107,7 @@ export function initGame(ctx) {
     if ((u.type === 'pemanah' || u.type === 'ketapel' || u.type === 'arjuna') && W.tileAt(c, r) === 'H') mxr += 1;
     return [mn, mxr];
   }
-  function canHit(a, b, c = a.c, r = a.r) { const d = Math.abs(c - b.c) + Math.abs(r - b.r); const [mn, mxr] = rangeOf(a, c, r); return d >= mn && d <= mxr; }
+  function canHit(a, b, c = a.c, r = a.r) { if (!!a.T.scout !== !!b.T.scout) return false; const d = Math.abs(c - b.c) + Math.abs(r - b.r); const [mn, mxr] = rangeOf(a, c, r); return d >= mn && d <= mxr; }
   function terrainDef(u) {
     const t = W.tileAt(u.c, u.r); let d = TERRAIN[t]?.def ?? 0;
     if (u.type === 'anoman' && t === 'A') d = 0.3;
@@ -156,8 +161,51 @@ export function initGame(ctx) {
   const TEAM_NAME = { blue: 'Pasukan biru (kamu)', red: 'Pasukan merah (AI)', green: 'Pasukan hijau (AI)', purple: 'Pasukan ungu (AI)', neutral: 'Lord netral' };
   const TEAM_SHORT = { blue: 'Biru', red: 'Merah (AI)', green: 'Hijau (AI)', purple: 'Ungu (AI)' };
   let aiTeam = 'red';
-  const alive = (team) => units.some((u) => !u.dead && u.team === team);
-  function setTop() { $('turninfo').textContent = `Giliran ${turn} · ${state === 'ai' ? TEAM_SHORT[aiTeam] : 'Biru'} · ${W.TEAMS.filter(alive).length} pasukan tersisa`; }
+  const alive = (team) => units.some((u) => !u.dead && u.team === team && !u.T.guard && !u.T.lord);
+  const CP_MAX = 6, MAX_TURN = 15, LORD_TURN = 6, BIRD_MAX = 3, TAX = 15, FORT_TAX = 25;
+  const kingdom = Object.fromEntries(W.TEAMS.map((t) => [t, { gold: 100, cp: CP_MAX }]));
+  const villages = []; // { c, r, owner, pending: {team, id} | null, guardDue: team | null, flag }
+  for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') villages.push({ c, r, owner: null, pending: null, guardDue: null, flag: null });
+  const villageAt = (c, r) => villages.find((v) => v.c === c && v.r === r);
+  const ownedBy = (team) => villages.filter((v) => v.owner === team).length;
+  const freeUnit = (u) => u.T.guard || u.T.lord || !kingdom[u.team];
+  const canAct = (u) => u.spent || freeUnit(u) || kingdom[u.team].cp > 0;
+  function spend(u) { if (!u.spent && !freeUnit(u)) { u.spent = true; kingdom[u.team].cp--; setTop(); } }
+  const TEAM_HEX = { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 };
+  const flagGeo = new THREE.PlaneGeometry(0.9, 0.55).translate(0.45, 0, 0), poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 5).translate(0, 1.1, 0);
+  function setOwner(v, team) {
+    v.owner = team; v.pending = null; v.guardDue = team;
+    if (!v.flag) {
+      const [x, z] = W.tileCenter(v.c, v.r); const g = new THREE.Group(); g.position.set(x + 1.05, groundY(v.c, v.r), z - 1.05);
+      g.add(new THREE.Mesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5a3e28 })));
+      const f = new THREE.Mesh(flagGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide })); f.position.y = 1.9; g.add(f); g.userData.f = f;
+      scene.add(g); v.flag = g;
+    }
+    v.flag.userData.f.material.color.setHex(TEAM_HEX[team]);
+    if (team === 'blue' || seen(v.c, v.r)) floatText(new THREE.Vector3(...W.tileCenter(v.c, v.r)).setY(groundY(v.c, v.r) + 2.5), 'Desa direbut', 'heal');
+  }
+  function captureHere(u) { // 1 action: neutral village is taken now, an enemy village after holding it one full turn
+    const v = villageAt(u.c, u.r); if (!v || v.owner === u.team || u.T.scout) return false;
+    spend(u);
+    if (!v.owner) setOwner(v, u.team); else { v.pending = { team: u.team, id: u.id }; if (u.team === 'blue') floatText(unitTop(u, 1.2), 'Tahan 1 giliran', 'def'); }
+    return true;
+  }
+  function freeNear(c0, r0, probeType) {
+    const probe = { T: TYPES[probeType], team: '' };
+    for (let d = 1; d < 4; d++) for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), -(d - Math.abs(dc))]) { const c = c0 + dc, r = r0 + dr; if (canStand(probe, W.tileAt(c, r)) && !unitAt(c, r)) return [c, r]; }
+    return null;
+  }
+  const RECRUITS = ['prajurit', 'pemanah', 'dukun', 'kebo', 'resi', 'ketapel', 'elang'];
+  const birdsOf = (team) => units.filter((u) => !u.dead && u.team === team && u.T.scout).length;
+  function recruit(team, type) {
+    const k = kingdom[team], T = TYPES[type]; if (!k || k.gold < T.cost || k.cp <= 0) return null;
+    if (T.scout && birdsOf(team) >= BIRD_MAX) return null;
+    const spot = freeNear(...W.FORTS[team], type); if (!spot) return null;
+    k.gold -= T.cost; k.cp--;
+    const u = makeUnit(type, team, ...spot); u.acted = true; u.moved = true; u.spent = true; u.vis.material.color?.setScalar(0.62);
+    if (team !== 'blue') u.g.visible = seen(u.c, u.r) && !T.scout; setTop(); return u;
+  }
+  function setTop() { const k = kingdom.blue; $('turninfo').textContent = `Giliran ${turn}/${MAX_TURN} · ${state === 'ai' ? TEAM_SHORT[aiTeam] : 'Biru'} · Aksi ${k.cp}/${CP_MAX} · Emas ${k.gold} · Desa ${ownedBy('blue')}`; }
   function unitCard(u) {
     const el = $('unitcard'); if (!u) { el.classList.remove('on'); return; }
     const t = W.tileAt(u.c, u.r); const [mn, mx] = rangeOf(u);
@@ -173,19 +221,34 @@ export function initGame(ctx) {
     const el = $('actions');
     if (!u || u.team !== 'blue' || u.acted || state !== 'player') { el.innerHTML = ''; el.classList.remove('on'); return; }
     const b = (id, label, sub, dis) => `<button data-a="${id}" class="${action === id ? 'sel' : ''}" ${dis ? 'disabled' : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
-    el.innerHTML = b('atk', 'Serang', '') + u.T.skills.map((s, i) => b('s' + i, s.n, u.cd[i] ? `tunggu ${u.cd[i]}` : `+${s.bonus} · CD ${s.cd}`, u.cd[i] > 0)).join('') + b('wait', 'Tunggu', '');
+    if (u.T.lord) { el.innerHTML = `<button data-a="ltarget" ${kingdom.blue.cp > 0 ? '' : 'disabled'}>Sasaran: ${u.lordTarget ? TEAM_SHORT[u.lordTarget].replace(' (AI)', '') : 'belum'}<small>ganti · 1 aksi</small></button>`; el.classList.add('on'); el.querySelector('button').onclick = () => pickLordTarget(u, true); return; }
+    if (!canAct(u)) { el.innerHTML = '<button disabled>Aksi habis<small>akhiri giliran</small></button>'; el.classList.add('on'); return; }
+    const v = villageAt(u.c, u.r); const capt = v && v.owner !== 'blue' && !u.T.scout && !(v.pending && v.pending.team === 'blue');
+    el.innerHTML = (capt ? b('cap', 'Rebut desa', v.owner ? 'tahan 1 giliran' : '1 aksi') : '') + (u.T.radar ? b('radar', 'Scan Radar', u.radarCd ? `tunggu ${u.radarCd}` : `radius ${u.T.radar} · CD ${u.T.radarCd}`, u.radarCd > 0) : '') + b('atk', 'Serang', '') + u.T.skills.map((s, i) => b('s' + i, s.n, u.cd[i] ? `tunggu ${u.cd[i]}` : `+${s.bonus} · CD ${s.cd}`, u.cd[i] > 0)).join('') + b('wait', 'Tunggu', '');
     el.classList.add('on');
     el.querySelectorAll('button').forEach((btn) => (btn.onclick = (e) => {
       e.stopPropagation(); const a = btn.dataset.a;
       if (a === 'wait') { finish(u); return; }
+      if (a === 'cap') { captureHere(u); finish(u); return; }
+      if (a === 'radar') { radar(u); actionBar(u); return; }
       action = a; actionBar(u); refreshSel();
     }));
   }
   function refreshSel() {
     if (!sel) { paint(); unitCard(null); actionBar(null); return; }
-    const tg = sel.team === 'blue' && !sel.acted ? targetsFrom(sel) : [];
+    const tg = sel.team === 'blue' && !sel.T.lord && !sel.acted && canAct(sel) ? targetsFrom(sel) : [];
     paint(sel.team === 'blue' && !sel.moved && !sel.acted ? moveSet : [], tg, sel);
     unitCard(sel); actionBar(sel);
+  }
+  function radar(u) { // reveal enemy birds in range until the end of the next round
+    spend(u); u.radarCd = u.T.radarCd; let n = 0;
+    for (const e of units) if (!e.dead && e.team !== u.team && e.T.scout && Math.abs(e.c - u.c) + Math.abs(e.r - u.r) <= u.T.radar) { e.revealed = turn + 1; n++; }
+    ring(u, u.T.radar); applyFogToUnits(); if (u.team === 'blue') floatText(unitTop(u, 1.2), n ? n + ' burung lawan terdeteksi' : 'Tidak ada burung lawan', 'def');
+  }
+  function ring(u, rad) {
+    const [x, z] = W.tileCenter(u.c, u.r); const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7FD3FF, transparent: true, depthTest: false }));
+    m.position.set(x, groundY(u.c, u.r) + 0.4, z); m.renderOrder = 12; scene.add(m);
+    tween(1.2, (k) => { m.scale.setScalar(0.5 + k * rad * W.TILE); m.material.opacity = 1 - k; if (k >= 1) { scene.remove(m); m.geometry.dispose(); } });
   }
   function finish(u) { u.acted = true; u.vis.material.color?.setScalar(u.T.model ? 1 : 0.62); sel = null; refreshSel(); checkEnd(); }
   function centerOn(u) {
@@ -202,7 +265,7 @@ export function initGame(ctx) {
   function select(u) {
     sel = u; action = 'atk';
     if (u.team === 'blue' && state === 'player') centerOn(u);
-    moveSet = u.team === 'blue' && !u.moved && !u.acted && state === 'player' ? reach(u).tiles : [];
+    moveSet = u.team === 'blue' && !u.T.lord && !u.moved && !u.acted && state === 'player' && canAct(u) ? reach(u).tiles : [];
     if (u.team !== 'blue') { const r = reach(u).tiles; paint(r, [], u); unitCard(u); actionBar(null); return; }
     refreshSel();
   }
@@ -248,15 +311,15 @@ export function initGame(ctx) {
     if (state !== 'player') return;
     const t = pickTile(e); if (!t) return;
     const [c, r] = t; let u = unitAt(c, r); if (u && u.team !== 'blue' && !seen(c, r)) u = null;
-    if (sel && sel.team === 'blue' && !sel.acted && u && u.team !== 'blue' && canHit(sel, u)) {
+    if (sel && sel.team === 'blue' && !sel.T.lord && !sel.acted && canAct(sel) && u && u.team !== 'blue' && canHit(sel, u)) {
       const skill = action[0] === 's' ? sel.T.skills[+action[1]] : null;
       const a = sel; sel = null; paint(); actionBar(null);
-      await attack(a, u, skill, false); a.acted = true; a.vis.material.color?.setScalar(0.62); refreshSel(); checkEnd(); return;
+      spend(a); await attack(a, u, skill, false); a.acted = true; a.vis.material.color?.setScalar(0.62); refreshSel(); checkEnd(); return;
     }
     if (u) { clearPath(); select(u); return; }
     if (sel && sel.team === 'blue' && !sel.moved && moveSet.some(([mc, mr]) => mc === c && mr === r)) {
       if (e.pointerType !== 'mouse' && pathKey !== sel.id + ':' + c + ',' + r) { showPath(sel, c, r); gridU.uHover.value.set(c, r); return; }
-      const a = sel; paint(); clearPath(); await walk(a, c, r); a.moved = true; moveSet = []; select(a);
+      const a = sel; spend(a); paint(); clearPath(); await walk(a, c, r); a.moved = true; moveSet = []; select(a);
       if (!targetsFrom(a).length) { /* keep selected so the player can press Tunggu */ }
       return;
     }
@@ -273,7 +336,16 @@ export function initGame(ctx) {
     else { gridU.uHover.value.set(-9, -9); $('tileinfo').style.opacity = 0; }
   });
   $('battle').addEventListener('pointerdown', () => { if (state === 'battle' || battleOn) { skipping = true; skipStreak++; } });
-  $('btn-end').onclick = () => { if (state === 'player') aiRound(); };
+  $('btn-end').onclick = async () => { if (state !== 'player') return; state = 'ai'; if (units.some((u) => !u.dead && u.team === 'blue' && u.T.lord)) await aiTurn('blue', true); aiRound(); };
+  function openRecruit() {
+    const k = kingdom.blue; $('rc-info').textContent = `Emas ${k.gold} · Aksi ${k.cp}/${CP_MAX} · Elang ${birdsOf('blue')}/${BIRD_MAX}. Unit baru muncul di dekat keraton dan baru bisa bergerak giliran berikutnya.`;
+    $('recruit').querySelector('.rc-list').innerHTML = RECRUITS.map((t) => { const T = TYPES[t]; const dis = T.cost > k.gold || k.cp <= 0 || (T.scout && birdsOf('blue') >= BIRD_MAX);
+      return `<button data-t="${t}" ${dis ? 'disabled' : ''}><img src="${SPR[T.sprite].src}" alt=""><span><b>${T.name}</b><small>${T.cost} emas · HP ${T.hp} · ATK ${T.atk}</small></span></button>`; }).join('');
+    $('recruit').querySelectorAll('button[data-t]').forEach((b) => (b.onclick = () => { const u = recruit('blue', b.dataset.t); if (u) { refreshFog(true); applyFogToUnits(); } openRecruit(); }));
+    $('recruit').classList.add('on');
+  }
+  $('btn-recruit').onclick = () => { if (state === 'player') { $('recruit').querySelector('h2').textContent = 'Rekrut di keraton'; openRecruit(); } };
+  $('rc-close').onclick = () => { $('recruit').classList.remove('on'); $('recruit').querySelector('h2').textContent = 'Rekrut di keraton'; };
   $('btn-anim').onclick = (e) => { animMode = { full: 'fast', fast: 'off', off: 'full' }[animMode]; e.currentTarget.textContent = { full: 'Animasi: Lengkap', fast: 'Animasi: Cepat', off: 'Animasi: Mati' }[animMode]; };
 
   // ------------------------------------------------------------ movement
@@ -493,7 +565,7 @@ export function initGame(ctx) {
   }
 
   async function postBattle(att, def, skill) {
-    for (const u of [att, def]) { u.hpShown = u.hp; hpCanvas(u); u.shield = u.shield && u === att; if (u.hp <= 0 && !u.dead) kill(u); }
+    for (const u of [att, def]) { u.hpShown = u.hp; hpCanvas(u); u.shield = u.shield && u === att; if (u.hp <= 0 && !u.dead) { const o = u === att ? def : att; if (u.T.lord && u.team === 'neutral' && !o.dead && !o.T.guard) tameLord(u, o.team); else kill(u); } }
     if (skill?.auraHeal && !att.dead) healAround(att, skill.auraHeal, 2);
     // push (dorong): move the defender one tile further if free
     if (skill?.push && !def.dead) {
@@ -502,12 +574,43 @@ export function initGame(ctx) {
       if (W.tileAt(nc, nr) && !unitAt(nc, nr) && canStand(def, W.tileAt(nc, nr))) { await walk(def, nc, nr); floatText(unitTop(def, 1), 'Terdorong', 'def'); }
     }
   }
+  function tameLord(u, team) { // last hit wins the Lord: it joins with 40% HP and fights on its own
+    u.team = team; u.hp = u.hpShown = Math.round(u.maxHp * 0.4); hpCanvas(u); u.acted = true; u.lordTarget = null;
+    if (team === 'blue') setTimeout(() => pickLordTarget(u, false), 900); else autoLordTarget(u);
+    if (team === 'blue' || seen(u.c, u.r)) floatText(unitTop(u, 1.3), `${u.T.name} bergabung dengan ${TEAM_SHORT[team]}`, 'heal', 2.2);
+  }
+  const LORD_SIGHT = 5;
+  function autoLordTarget(u) { // AI: the nearest living rival keraton
+    const opts = W.TEAMS.filter((t) => t !== u.team && alive(t)); if (!opts.length) return;
+    u.lordTarget = opts.sort((a, b) => dist(u, { c: W.FORTS[a][0], r: W.FORTS[a][1] }) - dist(u, { c: W.FORTS[b][0], r: W.FORTS[b][1] }))[0];
+  }
+  function pickLordTarget(u, paid) {
+    const opts = W.TEAMS.filter((t) => t !== 'blue' && alive(t));
+    if (!opts.length || u.dead) return;
+    if (paid && !canAct({ ...u, T: { }, spent: false })) return;
+    const el = $('recruit'); el.querySelector('h2').textContent = 'Pilih sasaran ' + u.T.name;
+    $('rc-info').textContent = 'Lord berjalan sendiri ke keraton musuh ini tiap giliran tanpa memakai aksi, dan hanya menyerang musuh yang terlihat olehnya.' + (paid ? ' Mengganti sasaran memakai 1 aksi.' : '');
+    const HEX = { red: '#E04B3F', green: '#2FA84F', purple: '#8E4FD0' };
+    el.querySelector('.rc-list').innerHTML = opts.map((t) => `<button data-t="${t}"><span style="width:34px;height:40px;border-radius:6px;background:${HEX[t]};display:inline-block;clip-path:polygon(0 0,100% 15%,100% 70%,0 55%)"></span><span><b>${TEAM_SHORT[t].replace(' (AI)', '')}</b><small>keraton ${u.lordTarget === t ? '(sasaran sekarang)' : ''}</small></span></button>`).join('');
+    el.querySelectorAll('button[data-t]').forEach((b) => (b.onclick = () => { if (paid && u.lordTarget !== b.dataset.t) { kingdom.blue.cp--; setTop(); } u.lordTarget = b.dataset.t; el.classList.remove('on'); el.querySelector('h2').textContent = 'Rekrut di keraton'; if (sel === u) actionBar(u); }));
+    el.classList.add('on');
+  }
+  function spawnLords() {
+    for (const [k, c, r] of W.LORDS) { let [cc, rr] = [c, r]; if (unitAt(c, r)) { const f = freeNear(c, r, k); if (!f) continue; [cc, rr] = f; } makeUnit(k, 'neutral', cc, rr); }
+    applyFogToUnits(); $('banner').textContent = 'Para Lord bangkit! Pukulan terakhir merebut Lord.'; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 3200);
+  }
   function kill(u) {
     u.dead = true;
     const g = u.g; const t0 = 0;
     tween(0.8, (k) => { g.traverse((o) => { if (o.material) { o.material.transparent = true; o.material.opacity = 1 - k; } }); if (k >= 1) scene.remove(g); });
   }
 
+  const score = (t) => 10 * ownedBy(t) + 3 * units.filter((u) => !u.dead && u.team === t && !u.T.guard).length + (units.some((u) => !u.dead && u.team === t && u.T.hero) ? 10 : 0);
+  function finalScore() {
+    state = 'over'; const rank = W.TEAMS.filter(alive).map((t) => [t, score(t)]).sort((a, b) => b[1] - a[1]);
+    $('result').innerHTML = (rank[0][0] === 'blue' ? 'Menang! Skor tertinggi.' : 'Waktu habis. ' + TEAM_SHORT[rank[0][0]] + ' menang.') + '<small>' + rank.map(([t, v], i) => `${i + 1}. ${TEAM_SHORT[t]}: ${v} (desa ${ownedBy(t)})`).join('<br>') + '</small>';
+    $('result').classList.add('on');
+  }
   function checkEnd() {
     const left = W.TEAMS.filter(alive);
     if (!alive('blue') || left.length === 1) { state = 'over'; $('result').textContent = alive('blue') ? 'Menang! Semua pasukan lawan tumbang.' : 'Kalah. Pasukan biru tumbang.'; $('result').classList.add('on'); return true; }
@@ -522,6 +625,13 @@ export function initGame(ctx) {
     }
   }
   function startSide(team) {
+    const k = kingdom[team];
+    for (const v of villages) {
+      if (v.pending && v.pending.team === team) { const h = units.find((q) => q.id === v.pending.id); if (h && !h.dead && h.c === v.c && h.r === v.r) setOwner(v, team); else v.pending = null; }
+      if (v.guardDue === team) { v.guardDue = null; if (!unitAt(v.c, v.r)) { const g = makeUnit('jagabaya', team, v.c, v.r); if (team !== 'blue') g.g.visible = seen(v.c, v.r); } }
+    }
+    if (k) { k.cp = CP_MAX; k.gold += FORT_TAX + TAX * ownedBy(team); }
+    for (const u of units) if (u.team === team && !u.dead) { u.spent = false; if (u.radarCd) u.radarCd--; }
     for (const u of units) if (u.team === team && !u.dead && u.T.aura) healAround(u, u.T.aura, 2);
     for (const u of units) if (u.team === team && !u.dead) {
       u.acted = false; u.moved = false; u.shield = false; u.cd = u.cd.map((v) => Math.max(0, v - 1)); if (u.vis.material.color && !u.T.model) u.vis.material.color.setScalar(1.12);
@@ -544,30 +654,50 @@ export function initGame(ctx) {
     for (const t of ['red', 'green', 'purple']) { if (state === 'over') return; if (alive(t)) await aiTurn(t); }
     if (state === 'over') return;
     await flyTo(playerView, 0.9);
-    turn++; state = 'player'; startSide('blue'); setTop(); checkEnd();
+    turn++;
+    if (turn > MAX_TURN) { finalScore(); return; }
+    if (turn === LORD_TURN) spawnLords();
+    state = 'player'; startSide('blue'); setTop(); checkEnd();
   }
-  async function aiTurn(team) {
-    aiTeam = team; state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); startSide(team);
-    const isFoe = (x) => !x.dead && x.team !== team && x.team !== 'neutral';
-    const reds = units.filter((u) => u.team === team && !u.dead);
+  async function aiTurn(team, lordsOnly = false) {
+    aiTeam = team; state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); if (!lordsOnly) startSide(team);
+    const k = kingdom[team];
+    const isFoe = (x) => !x.dead && x.team !== team && (x.team !== 'neutral' || x.T.guard || x.T.lord) && (!x.T.scout || (x.revealed || 0) >= turn);
+    const mine = units.filter((u) => u.team === team && !u.dead && (!lordsOnly || u.T.lord));
+    if (!lordsOnly) for (const u of mine) if (u.T.radar && !u.radarCd && k.cp > 2) radar(u);
     const plans = [];
-    for (const u of reds) {
-      const { tiles } = reach(u); const spots = [[u.c, u.r], ...tiles];
+    for (const u of mine) {
+      if (u.acted) continue;
+      const { tiles } = u.T.move ? reach(u) : { tiles: [] }; const spots = [[u.c, u.r], ...tiles];
       let best = null;
+      if (u.T.lord && (!u.lordTarget || !alive(u.lordTarget))) { if (team === 'blue') { if (!u.asked) { u.asked = true; pickLordTarget(u, false); } } else autoLordTarget(u); }
+      if (u.T.lord && u.lordTarget && alive(u.lordTarget)) u.asked = false;
+      if (!u.T.lord && !u.T.scout) { const v = tiles.concat([[u.c, u.r]]).map(([c, r]) => villageAt(c, r)).find((v) => v && v.owner !== team && !(v.pending && v.pending.team === team) && (!unitAt(v.c, v.r) || unitAt(v.c, v.r) === u));
+        if (v) { plans.push({ u, c: v.c, r: v.r, est: 30 }); continue; } }
       for (const [c, r] of spots) for (const e of units.filter(isFoe)) {
         if (!canHit(u, e, c, r)) continue;
+        if (u.T.lord && (dist(u, e) > LORD_SIGHT || e.team === 'neutral')) continue;
         const sk = u.T.skills.find((s, i) => !u.cd[i]) || null;
-        const est = u.T.atk + (sk ? sk.bonus : 0) - e.T.def + (e.hp <= u.T.atk ? 20 : 0) - (canHitFrom(e, c, r) ? 3 : 0);
+        const est = u.T.atk + (sk ? sk.bonus : 0) - e.T.def + (e.hp <= u.T.atk ? 20 : 0) - (canHitFrom(e, c, r) ? 3 : 0) + (e.T.lord && e.team === 'neutral' && e.hp <= u.T.atk + 6 ? 25 : 0);
         if (!best || est > best.est) best = { c, r, e, sk, est };
       }
-      if (best) plans.push({ u, ...best });
-      else {
-        const blues = units.filter(isFoe); if (!blues.length) continue;
-        let tgt = [u.c, u.r], bd = 1e9;
-        for (const [c, r] of tiles) { const d = Math.min(...blues.map((b) => Math.abs(b.c - c) + Math.abs(b.r - r))); if (d < bd) { bd = d; tgt = [c, r]; } }
-        plans.push({ u, c: tgt[0], r: tgt[1] });
-      }
+      if (best) { plans.push({ u, ...best }); continue; }
+      if (!tiles.length) continue;
+      // no target: early on head for villages, later for the nearest foe (Lords march on enemy keraton)
+      let goals = [];
+      if (!u.T.lord && !u.T.scout) goals = villages.filter((v) => v.owner !== team && !(v.pending && v.pending.team === team)).map((v) => [v.c, v.r, 0]);
+      if (!u.T.lord && (!goals.length || turn >= LORD_TURN + 1)) goals = goals.concat(units.filter((e) => isFoe(e) && (u.T.lord ? e.team !== 'neutral' : true)).map((e) => [e.c, e.r, 3]));
+      if (u.T.lord) goals = u.lordTarget && alive(u.lordTarget) ? [[...W.FORTS[u.lordTarget], 0]] : [];
+      if (!goals.length) continue;
+      let tgt = null, bd = 1e9;
+      for (const [c, r] of tiles) { if (unitAt(c, r)) continue; const d = Math.min(...goals.map(([gc, gr, w]) => Math.abs(gc - c) + Math.abs(gr - r) + w)); if (d < bd) { bd = d; tgt = [c, r]; } }
+      if (tgt) plans.push({ u, c: tgt[0], r: tgt[1], est: -bd });
     }
+    // only CP_MAX units act (Lords and guards are free): best attacks first, then the moves that get closest to a goal
+    plans.sort((a, b) => b.est - a.est);
+    let budget = k && !lordsOnly ? k.cp : 0; const chosen = [];
+    for (const p of plans) { if (freeUnit(p.u)) chosen.push(p); else if (budget > 0) { budget--; chosen.push(p); } }
+    plans.length = 0; plans.push(...chosen); for (const p of plans) spend(p.u);
     // camera follows the enemy: first the group that moves, then each attacker, then back to the player's view
     // only what the player can see is animated; everything hidden in the fog resolves instantly
     const vis = (...cr) => { for (let i = 0; i < cr.length; i += 2) if (seen(cr[i], cr[i + 1])) return true; return false; };
@@ -590,6 +720,11 @@ export function initGame(ctx) {
       if (checkEnd()) return;
     }
     if (seenMovers.length) await new Promise((r) => setTimeout(r, 300));
+    if (lordsOnly || !k) return;
+    for (const u of units) if (!u.dead && u.team === team && !u.T.guard && !u.T.lord && villageAt(u.c, u.r) && canAct(u)) captureHere(u);
+    const want = ['prajurit', 'pemanah', 'kebo', 'dukun', 'resi', 'ketapel', 'prajurit', 'elang'];
+    for (let n = 0; n < 2 && k.cp > 0; n++) { const opts = want.filter((t) => TYPES[t].cost <= k.gold - (n ? 40 : 0)); if (!opts.length) break; if (!recruit(team, opts[Math.floor(Math.random() * opts.length)])) break; }
+    applyFogToUnits(); setTop();
   }
   function canHitFrom(e, c, r) { const d = Math.abs(e.c - c) + Math.abs(e.r - r); const [mn, mx] = rangeOf(e); return d >= mn && d <= mx; }
 
@@ -598,7 +733,7 @@ export function initGame(ctx) {
     const pool = HEROES.filter((h) => h !== blueHero).sort(() => Math.random() - 0.5);
     const heroOf = { blue: blueHero, red: params.get('red') || pool[0], green: pool[1 % pool.length], purple: pool[2 % pool.length] };
     const [fc, fr] = W.FORTS.blue;
-    const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['pemanah', 0, 2], ['kebo', 3, 1], ['ketapel', -1, 0], ['dukun', -1, 1], ['resi', -1, -1], ['teliksandi', 3, -1], ['kapal', -3, 0]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
+    const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['elang', 3, -1]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
     for (const [t, c, r] of lineup) {
       const fix = (u0, c0, r0) => { const T = TYPES[u0]; const probe = { T, team: '' }; if (canStand(probe, W.tileAt(c0, r0)) && !unitAt(c0, r0)) return [c0, r0];
         for (let d = 1; d < 7; d++) for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), -(d - Math.abs(dc))]) { const cc = c0 + dc, rr = r0 + dr; if (canStand(probe, W.tileAt(cc, rr)) && !unitAt(cc, rr)) return [cc, rr]; } return [c0, r0]; };
@@ -608,7 +743,8 @@ export function initGame(ctx) {
         makeUnit(ut, team, ...fix(ut, tc + (tc > W.MID ? -dc : dc), tr + (tr < W.FOLD_R ? -dr : dr)));
       }
     }
-    for (const [k, [c, r]] of Object.entries(W.LORD_TILES)) makeUnit(k, 'neutral', c, r);
+    for (const v of villages) if (!unitAt(v.c, v.r)) makeUnit('preman', 'neutral', v.c, v.r);
+    applyFogToUnits();
     state = 'player'; setTop(); $('hud').classList.add('on');
   }
   function pickScreen() {
@@ -628,7 +764,7 @@ export function initGame(ctx) {
     await attack(a, d, skillIdx == null ? null : a.T.skills[skillIdx], false);
   };
   window.PW_freeze = () => { window.PW_frozen = true; };
-  window.PW_units = units;
+  window.PW_units = units; window.PW_villages = villages;
   window.PW_path = (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); select(u); const t = moveSet.reduce((b, q) => (Math.abs(q[0] - u.c) + Math.abs(q[1] - u.r) > Math.abs(b[0] - u.c) + Math.abs(b[1] - u.r) ? q : b), moveSet[0]); showPath(u, ...t); const [x, z] = W.tileCenter(u.c, u.r); controls.target.set(x, 0, z); camera.position.set(x + 4, 34, z + 30); controls.update(); return t; };
   window.PW_walk = async (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); const t = window.PW_path(type); clearPath(); await walk(u, ...t); };
   window.PW_select = (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); select(u); };

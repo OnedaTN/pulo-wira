@@ -22,6 +22,20 @@ function draw(kind) {
     ell(68, 104, 4, 4, ink); ell(92, 104, 4, 4, ink);
     g.beginPath(); g.moveTo(132, 250); g.lineTo(132, 92); g.lineWidth = 7; g.stroke(); g.lineWidth = 5;
     ell(132, 84, 14, 14, '#7FD3FF');                                          // glowing orb
+  } else if (kind === 'elang') {
+    poly([[80, 120], [6, 90], [20, 132], [60, 150]], '#6B4A2E'); poly([[80, 120], [154, 90], [140, 132], [100, 150]], '#6B4A2E'); // wings
+    ell(80, 160, 28, 40, '#8A5A36'); ell(80, 172, 16, 24, '#F1E7D2');                   // body + chest
+    ell(80, 110, 22, 22, '#5A3B24'); poly([[64, 92], [80, 70], [96, 92]], '#5A3B24');   // head + crest
+    poly([[80, 112], [100, 118], [82, 126]], '#F0B43A'); ell(72, 106, 4, 4, ink);       // beak + eye
+    poly([[66, 196], [94, 196], [104, 236], [56, 236]], '#5A3B24');                     // tail
+  } else if (kind === 'preman' || kind === 'jagabaya') {
+    const body = kind === 'preman' ? '#6E5A44' : '#3C5A8A';
+    poly([[46, 150], [114, 150], [122, 246], [38, 246]], body);
+    ell(80, 110, 38, 40, skin);
+    if (kind === 'preman') poly([[44, 92], [116, 92], [110, 74], [50, 74]], '#B8322A'); else poly([[46, 94], [114, 94], [80, 52]], '#C9A15A');
+    ell(66, 112, 4, 5, ink); ell(94, 112, 4, 5, ink);
+    g.beginPath(); g.moveTo(130, 250); g.lineTo(kind === 'preman' ? 128 : 132, kind === 'preman' ? 150 : 40); g.lineWidth = kind === 'preman' ? 12 : 6; g.strokeStyle = '#7A4428'; g.stroke(); g.strokeStyle = ink; g.lineWidth = 5;
+    if (kind === 'jagabaya') poly([[124, 50], [132, 20], [140, 50]], '#C9CED6');
   } else {
     poly([[50, 160], [110, 160], [122, 246], [38, 246]], '#2B2B33');          // dark outfit
     poly([[38, 214], [122, 214], [122, 224], [38, 224]], '#8E2E2A');          // red belt
@@ -33,4 +47,4 @@ function draw(kind) {
   }
   return { w: W, h: H, src: cv.toDataURL('image/png') };
 }
-export function addUnitArt(SPR) { for (const k of ['dukun', 'resi', 'teliksandi']) if (!SPR[k]) SPR[k] = draw(k); }
+export function addUnitArt(SPR) { for (const k of ['dukun', 'resi', 'elang', 'preman', 'jagabaya']) if (!SPR[k]) SPR[k] = draw(k); }

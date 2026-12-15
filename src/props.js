@@ -139,6 +139,27 @@ export function houseGeo(roofHex = 0x5A4630, wallHex = 0x9A6238) {
   for (const sx of [-1, 1]) { const o = new THREE.ConeGeometry(0.08, 0.3, 4); o.translate(sx * 0.48, wy + wh + 1.15, 0); parts.push(paint(o, 0x3A2C1A)); }
   return merge(parts);
 }
+// lumbung padi: small raised granary with a tall thatched roof
+export function lumbungGeo() {
+  const parts = [], B = (w, h, d, x, y, z, c) => parts.push(paint(T(new THREE.BoxGeometry(w, h, d), x, y, z), c));
+  for (const x of [-0.4, 0.4]) for (const z of [-0.35, 0.35]) B(0.12, 0.7, 0.12, x, 0.35, z, 0x6E4325);
+  for (const x of [-0.4, 0.4]) for (const z of [-0.35, 0.35]) parts.push(paint(T(new THREE.CylinderGeometry(0.13, 0.13, 0.05, 8), x, 0.62, z), 0x4A2C17)); // rat guards
+  B(1.0, 0.08, 0.9, 0, 0.74, 0, 0x8A5530);
+  B(0.9, 0.55, 0.8, 0, 1.05, 0, 0xA0703F);
+  const roof = new THREE.CylinderGeometry(0.08, 0.95, 1.1, 4, 1); roof.rotateY(Math.PI / 4); roof.scale(1.1, 1, 1); roof.translate(0, 1.85, 0); parts.push(paint(roof, 0x7A5A2E, 0.08));
+  return merge(parts);
+}
+// sumur: stone well with a little roof
+export function sumurGeo() {
+  const parts = [];
+  const ring = new THREE.CylinderGeometry(0.42, 0.46, 0.5, 10, 1, true); ring.translate(0, 0.25, 0); parts.push(paint(ring, 0x8E9099, 0.08));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.4, 0.4, 0.04, 10), 0, 0.42, 0), 0x2E5E7A));
+  for (const x of [-0.42, 0.42]) parts.push(paint(T(new THREE.BoxGeometry(0.08, 1.0, 0.08), x, 0.75, 0), 0x6E4325));
+  const bar = new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6); bar.rotateZ(Math.PI / 2); bar.translate(0, 1.05, 0); parts.push(paint(bar, 0x4A2C17));
+  const roof = new THREE.CylinderGeometry(0.02, 0.75, 0.4, 4, 1); roof.rotateY(Math.PI / 4); roof.translate(0, 1.42, 0); parts.push(paint(roof, 0x7A5A2E));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.1, 0.08, 0.16, 8), 0.12, 0.85, 0), 0x5A3A20)); // bucket
+  return merge(parts);
+}
 // pagar bambu
 export function fenceGeo(len = 2.4) {
   const parts = [], n = Math.round(len / 0.22);
