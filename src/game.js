@@ -895,7 +895,7 @@ export function initGame(ctx) {
     const pts = tiles.map(([c, r]) => { const [x, z] = W.tileCenter(c, r); return new THREE.Vector3(x, groundY(c, r), z); });
     const box = new THREE.Box3().setFromPoints(pts); const ctr = box.getCenter(new THREE.Vector3()); ctr.y = 0;
     const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
-    const dist = Math.min(200, Math.max(55, span * 1.5 + 40));
+    const dist = window.PW_camDist ? Math.max(window.PW_camDist(), Math.min(90, span * 1.2 + 20)) : Math.min(200, Math.max(55, span * 1.5 + 40));
     const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
     return flyTo({ pos: ctr.clone().addScaledVector(dir, dist), target: ctr }, dur);
   }

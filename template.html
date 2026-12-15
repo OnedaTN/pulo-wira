@@ -108,8 +108,9 @@
   #turninfo img.flag{height:18px;border-radius:3px;vertical-align:-4px;box-shadow:0 0 0 1.5px #E9C46A}
   #xclock{position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);padding:4px 18px 5px;border-radius:0 0 16px 16px;background:linear-gradient(#2a2016,#17110b);border:2px solid #E9C46A;border-top:0;font:900 18px "Lilita One",system-ui;color:#FFE7A0;letter-spacing:1px;z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.45)}
   #xclock.final{color:#FF9A5A;border-color:#FF9A5A}
+  #btn-zoom{position:fixed;right:max(14px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 52px);width:44px;height:44px;border-radius:50%;border:2px solid #E9C46A;background:radial-gradient(circle at 50% 35%,#3a2f22,#17110b);font-size:19px;z-index:5;box-shadow:0 3px 10px rgba(0,0,0,.5)}
   #btn-menu{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;border:2px solid #E9C46A;background:radial-gradient(circle at 50% 35%,#3a2f22,#17110b);font-size:20px;color:#FFE7A0;z-index:6;box-shadow:0 3px 10px rgba(0,0,0,.5)}
-  .tools#menu{display:none;top:calc(max(10px,env(safe-area-inset-top)) + 52px)!important;right:max(14px,env(safe-area-inset-right))!important;flex-direction:column;gap:8px;padding:10px;border-radius:16px;background:rgba(14,20,32,.92);border:2px solid #E9C46A;max-width:none!important;z-index:6}
+  .tools#menu{display:none;top:calc(max(10px,env(safe-area-inset-top)) + 104px)!important;right:max(14px,env(safe-area-inset-right))!important;flex-direction:column;gap:8px;padding:10px;border-radius:16px;background:rgba(14,20,32,.92);border:2px solid #E9C46A;max-width:none!important;z-index:6}
   .tools#menu.on{display:flex}
   .tools#menu button{width:52px;height:52px;border-radius:50%!important;font-size:20px!important;padding:0!important}
   /* round ornate buttons */
@@ -187,6 +188,7 @@
 <div class="plate"><h1>TAHTA NUSA</h1><p>Island Kingdoms · 4 pemain</p></div>
 <div id="tileinfo"></div>
 <button id="btn-menu" data-tip="Menu">☰</button>
+<button id="btn-zoom" data-tip="Kamera agak dekat. Ketuk untuk lebih dekat.">🔍</button>
 <div class="tools" id="menu">
   <button id="btn-grid" data-tip="Garis petak: tampilkan atau sembunyikan">▦</button>
   <button id="btn-q" data-tip="Kualitas grafis: HD atau Hemat baterai">HD</button>

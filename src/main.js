@@ -41,13 +41,17 @@ document.getElementById('app').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 3000);
 const controls = new OrbitControls(camera, renderer.domElement);
+const FREE_CAM = new URLSearchParams(location.search).has('freecam');
+const CAM_ZOOM = { jauh: 50, dekat: 32 }; let camZoom = 'jauh';
+window.PW_camDist = () => CAM_ZOOM[camZoom];
 // strategy-game controls: one finger / left mouse drags the map, two fingers pinch-zoom + twist, right mouse rotates
 controls.enableDamping = true; controls.dampingFactor = 0.14;
 controls.rotateSpeed = 0.35; controls.zoomSpeed = 0.7; controls.panSpeed = 1.0;
 controls.minDistance = 7; controls.maxDistance = 380;
 controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.1;
 controls.screenSpacePanning = false; controls.zoomToCursor = true;
-controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: null, RIGHT: null };
+controls.enableRotate = false; controls.enableZoom = false; // fixed camera: drag to pan, zoom only through the two presets
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: -1 }; // two fingers handled below
 // two-finger gesture: twist = rotate map, pinch = zoom, both fingers up/down = tilt
 {
@@ -57,7 +61,7 @@ controls.touches = { ONE: THREE.TOUCH.PAN, TWO: -1 }; // two fingers handled bel
   el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); prev = pts.size === 2 ? read() : null; });
   el.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'touch' || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size !== 2 || !prev || !controls.enabled) return;
+    if (pts.size !== 2 || !prev || !controls.enabled || !FREE_CAM) return;
     const cur = read(); let da = cur.ang - prev.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
     const off = new THREE.Vector3().subVectors(camera.position, controls.target); const sp = new THREE.Spherical().setFromVector3(off);
     sp.theta += da;
@@ -79,7 +83,7 @@ controls.addEventListener('change', () => {
 const HOME = (() => { const [c, r] = W.FORTS.blue; const [x, z] = W.tileCenter(c + 2, r - 2); return new THREE.Vector3(x, 0, z); })(); // start framed on the player's keraton
 function homeView() {
   const portrait = innerHeight > innerWidth;
-  const dist = portrait ? 80 : 50, pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
+  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
   const pos = new THREE.Vector3(Math.sin(az) * Math.sin(pol) * dist, Math.cos(pol) * dist, Math.cos(az) * Math.sin(pol) * dist).add(HOME);
   return { pos, target: HOME.clone() };
 }
@@ -715,6 +719,8 @@ $('btn-menu').onclick = (e) => { e.stopPropagation(); $('menu').classList.toggle
 $('menu').appendChild($('btn-anim'));
 $('btn-grid').onclick = (e) => { gridU.uGridOn.value = gridU.uGridOn.value ? 0 : 1; e.currentTarget.classList.toggle('off', !gridU.uGridOn.value); };
 $('btn-home').onclick = () => game.flyTo(homeView());
+$('btn-zoom').onclick = (e) => { e.stopPropagation(); camZoom = camZoom === 'jauh' ? 'dekat' : 'jauh'; e.currentTarget.textContent = camZoom === 'jauh' ? '🔍' : '🔭'; e.currentTarget.dataset.tip = camZoom === 'jauh' ? 'Kamera agak dekat. Ketuk untuk lebih dekat.' : 'Kamera dekat. Ketuk untuk agak menjauh.';
+  const off = new THREE.Vector3().subVectors(camera.position, controls.target).setLength((innerHeight > innerWidth ? 1.5 : 1) * CAM_ZOOM[camZoom]); game.flyTo({ pos: controls.target.clone().add(off), target: controls.target.clone() }, 0.4); };
 $('btn-q').onclick = (e) => { quality = quality === 2 ? 1 : 2; applyQuality(); e.currentTarget.textContent = quality === 2 ? 'HD' : 'SD'; };
 
 setTime('sore');
