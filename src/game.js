@@ -164,11 +164,13 @@ export function initGame(ctx) {
   function centerOn(u) {
     // glide the camera so the selected unit sits in the open middle of the screen, above the bottom menus
     const [x, z] = W.tileCenter(u.c, u.r); const to = new THREE.Vector3(x, groundY(u.c, u.r), z);
-    const fwd = new THREE.Vector3().subVectors(controls.target, camera.position).setY(0).normalize();
-    to.addScaledVector(fwd, -camera.position.distanceTo(controls.target) * 0.12);
-    const d = to.clone().sub(controls.target); if (d.length() < 0.5) return;
-    const p0 = camera.position.clone(), t0 = controls.target.clone();
-    tween(0.45, (k) => { const e = ease(k); controls.target.copy(t0).addScaledVector(d, e); camera.position.copy(p0).addScaledVector(d, e); });
+    const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+    const dist = Math.min(camera.position.distanceTo(controls.target), 60);
+    const fwd = dir.clone().setY(0).normalize().negate();
+    to.addScaledVector(fwd, -dist * 0.12);
+    const pos = to.clone().addScaledVector(dir, dist);
+    if (to.distanceTo(controls.target) < 0.5 && pos.distanceTo(camera.position) < 0.5) return;
+    flyTo({ pos, target: to }, 0.5);
   }
   function select(u) {
     sel = u; action = 'atk';
@@ -492,6 +494,16 @@ export function initGame(ctx) {
       if (heal && u.hp < u.maxHp) { const h = Math.min(heal, u.maxHp - u.hp); u.hp += h; u.hpShown = u.hp; hpCanvas(u); floatText(unitTop(u, 0.9), '+' + h, 'heal'); }
     }
   }
+  // frame a set of tiles, keeping the player's current viewing angle
+  function viewOn(tiles, dur = 0.8) {
+    if (!tiles.length) return Promise.resolve();
+    const pts = tiles.map(([c, r]) => { const [x, z] = W.tileCenter(c, r); return new THREE.Vector3(x, groundY(c, r), z); });
+    const box = new THREE.Box3().setFromPoints(pts); const ctr = box.getCenter(new THREE.Vector3()); ctr.y = 0;
+    const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+    const dist = Math.min(200, Math.max(55, span * 1.5 + 40));
+    const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+    return flyTo({ pos: ctr.clone().addScaledVector(dir, dist), target: ctr }, dur);
+  }
   async function aiTurn() {
     state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); startSide('red');
     const reds = units.filter((u) => u.team === 'red' && !u.dead);
@@ -513,16 +525,23 @@ export function initGame(ctx) {
         plans.push({ u, c: tgt[0], r: tgt[1] });
       }
     }
+    // camera follows the enemy: first the group that moves, then each attacker, then back to the player's view
+    const playerView = { pos: camera.position.clone(), target: controls.target.clone() };
+    const movers = plans.filter((p) => !p.e && (p.c !== p.u.c || p.r !== p.u.r));
+    await viewOn(movers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.9);
     // non-attacking units move together, then attacks one by one with the camera
     const claimed = new Set();
     await Promise.all(plans.filter((p) => !p.e).map((p) => { const k = p.c + ',' + p.r; if (claimed.has(k) || unitAt(p.c, p.r) && unitAt(p.c, p.r) !== p.u) return null; claimed.add(k); return walk(p.u, p.c, p.r); }));
     for (const p of plans.filter((q) => q.e)) {
       if (state === 'over' || p.u.dead || p.e.dead) continue;
+      await viewOn([[p.u.c, p.u.r], [p.c, p.r], [p.e.c, p.e.r]], 0.7);
       if ((p.c !== p.u.c || p.r !== p.u.r) && !unitAt(p.c, p.r)) await walk(p.u, p.c, p.r);
       if (!canHit(p.u, p.e)) continue;
       await attack(p.u, p.e, p.sk, true);
       if (checkEnd()) return;
     }
+    await new Promise((r) => setTimeout(r, 400));
+    await flyTo(playerView, 0.9);
     turn++; state = 'player'; startSide('blue'); setTop(); checkEnd();
   }
   function canHitFrom(e, c, r) { const d = Math.abs(e.c - c) + Math.abs(e.r - r); const [mn, mx] = rangeOf(e); return d >= mn && d <= mx; }

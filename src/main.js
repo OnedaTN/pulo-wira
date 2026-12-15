@@ -27,11 +27,20 @@ document.getElementById('app').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 3000);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.dampingFactor = 0.06;
-controls.rotateSpeed = 0.45; controls.zoomSpeed = 0.55; controls.panSpeed = 0.6;
-controls.minDistance = 10; controls.maxDistance = 680;
-controls.minPolarAngle = 0.2; controls.maxPolarAngle = 1.25;
-controls.screenSpacePanning = false;
+// strategy-game controls: one finger / left mouse drags the map, two fingers pinch-zoom + twist, right mouse rotates
+controls.enableDamping = true; controls.dampingFactor = 0.14;
+controls.rotateSpeed = 0.35; controls.zoomSpeed = 0.7; controls.panSpeed = 1.0;
+controls.minDistance = 12; controls.maxDistance = 680;
+controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.1;
+controls.screenSpacePanning = false; controls.zoomToCursor = true;
+controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+// keep the view over the board
+controls.addEventListener('change', () => {
+  const t = controls.target, lim = (v, a, b) => Math.min(b, Math.max(a, v));
+  const nx = lim(t.x, W.X0, W.X0 + W.COLS * W.TILE), nz = lim(t.z, W.Z0, W.Z0 + W.ROWS * W.TILE);
+  if (nx !== t.x || nz !== t.z || t.y !== 0) { const d = new THREE.Vector3(nx - t.x, -t.y, nz - t.z); t.add(d); camera.position.add(d); }
+});
 const HOME = new THREE.Vector3(W.AXIS, 0, 0);
 function homeView() {
   const portrait = innerHeight > innerWidth;
@@ -126,13 +135,14 @@ const GRID_GLSL = `
     vec2 fw = max(fwidth(g), vec2(1e-4));
     vec2 f = abs(fract(g) - 0.5);
     vec2 e = (0.5 - f) / fw;
-    float line = 1.0 - clamp(min(e.x, e.y) - 0.35, 0.0, 1.0);
+    float line = 1.0 - smoothstep(0.0, 1.0, min(e.x, e.y));
+    line *= 1.0 - smoothstep(90.0, 320.0, length(wp - cameraPosition)) * 0.6;
     vec4 st = texture2D(uTileTex, (floor(g) + 0.5) / uDims);
     float m = max(f.x, f.y);
     float rim = smoothstep(0.30, 0.46, m);
     float pulse = 0.85 + 0.15 * sin(uTime * 3.0);
     float chk = mod(floor(g.x) + floor(g.y), 2.0);
-    base *= mix(1.0, 0.94, chk * (1.0 - onWater));
+    base *= mix(1.0, 0.975, chk * (1.0 - onWater));
     vec4 tm = texture2D(uTeamTex, (floor(g) + 0.5) / uDims);
     vec3 tcol = tm.r * vec3(0.18, 0.49, 0.94) + tm.g * vec3(0.88, 0.29, 0.25) + tm.b * vec3(0.96, 0.72, 0.24);
     float tA = max(max(tm.r, tm.g), tm.b);
@@ -143,7 +153,7 @@ const GRID_GLSL = `
     base = mix(base, vec3(1.0, 0.9, 0.5), st.a * (0.18 + rim * 0.5));
     float hov = step(abs(floor(g.x) - uHover.x), 0.1) * step(abs(floor(g.y) - uHover.y), 0.1);
     base = mix(base, vec3(1.0, 0.95, 0.75), hov * (0.18 + rim * 0.6));
-    base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.3, 0.22, onWater) * uGridOn);
+    base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.13, 0.07, onWater) * uGridOn);
     return base;
   }`;
 const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
