@@ -7,24 +7,27 @@ const N2 = makeSimplex(17081945);
 export const TILE = 3;
 export const SC = 1.3; // island scale vs v3
 export const HS = 1.5; // highland scale (volcano, terraces, mesa)
-export const COLS = 63, ROWS = 46;
-export const MID = 31; // mirror column
-export const X0 = -90.5, Z0 = -70;
+export const K = 1.3; // v5: whole island scaled again; shape functions work in v4 space (/K)
+export const COLS = 81, ROWS = 60;
+export const MID = 40; // mirror column
+export const X0 = -117.5, Z0 = -91;
 export const AXIS = 4; // world x of the mirror axis (centre of column MID)
-export const FORTS = { blue: [15, 27], red: [47, 27] };
-export const LORD_TILES = { nagaGunung: [31, 14], lordDarat: [31, 25], monsterBanyu: [31, 33] };
+export const FORTS = { blue: [19, 35], red: [61, 35] };
+export const LORD_TILES = { nagaGunung: [40, 18], lordDarat: [40, 33], monsterBanyu: [40, 43] };
+const ox = (x) => AXIS + (x - AXIS) / K, oz = (z) => z / K; // world -> v4 shape space
+const wx = (x) => AXIS + (x - AXIS) * K, wz = (z) => z * K; // v4 shape space -> world
 export const mirrorC = (c) => 2 * MID - c;
 
-export const VOLCANO = [4, -28];
-export const TERRACE = [-41, -16];
-export const MESA = [49, -16];
-export const BAY = [4, 40];
+const V0 = [4, -28], T0 = [-41, -16], M0 = [49, -16], BAY = [4, 40];
+export const VOLCANO = [wx(V0[0]), wz(V0[1])];
+export const TERRACE = [wx(T0[0]), wz(T0[1])];
+export const MESA = [wx(M0[0]), wz(M0[1])];
 const RIVERS = [
   [[-7, -3], [-10.5, 3], [-8, 14], [-2, 27], [0.5, 36]],
   [[15, -3], [18.5, 3], [16, 14], [10, 27], [7.5, 36]],
-];
-const lv = (pts) => pts.map(([x, z]) => [VOLCANO[0] + x * HS, VOLCANO[1] + z * HS]);
-export const LAVA = [lv([[2.5, 3.5], [5, 8.5], [7, 12.5]]), lv([[-2.5, 3.5], [-5, 8.5], [-7, 12.5]])];
+].map((pl) => pl.map(([x, z]) => [wx(x), wz(z)]));
+const lv = (pts) => pts.map(([x, z]) => [V0[0] + x * HS, V0[1] + z * HS]);
+const LAVA = [lv([[2.5, 3.5], [5, 8.5], [7, 12.5]]), lv([[-2.5, 3.5], [-5, 8.5], [-7, 12.5]])];
 
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
@@ -62,7 +65,8 @@ function tileField(x, z, pred) {
 }
 
 // ---- height field ---------------------------------------------------------------
-export function rawHeight(x, z) {
+export function rawHeight(xw, zw) {
+  const x = ox(xw), z = oz(zw);
   const mx = Math.abs(x - AXIS); // mirrored noise -> fair, symmetric coastline
   let d = Math.hypot((x - AXIS) / 68, (z - 1.3) / 52);
   d += 0.13 * N.fbm(mx * 0.023 + 3.1, z * 0.023 - 1.7, 4) + 0.05 * N.fbm(mx * 0.07, z * 0.07, 2);
@@ -73,8 +77,8 @@ export function rawHeight(x, z) {
   if (h < 0.3) h = 0.3 - (0.3 - h) * 1.5;
   h += (N.fbm(mx * 0.031, z * 0.031, 4) * 0.5 + 0.5) * 1.6 * land * land;
 
-  const dv0 = Math.hypot(x - VOLCANO[0], z - VOLCANO[1]);
-  const dv = dv0 * (1 + 0.07 * N.n2(Math.atan2(z - VOLCANO[1], Math.abs(x - VOLCANO[0])) * 2, 0.5));
+  const dv0 = Math.hypot(x - V0[0], z - V0[1]);
+  const dv = dv0 * (1 + 0.07 * N.n2(Math.atan2(z - V0[1], Math.abs(x - V0[0])) * 2, 0.5));
   if (dv < 22 * HS) {
     const VR = 19 * HS, VH = 25;
     const t = Math.max(0, 1 - dv / VR);
@@ -83,22 +87,22 @@ export function rawHeight(x, z) {
     if (dv < rim) cone = VH * Math.pow(1 - rim / VR, 1.45) - (rim - dv) * 1.35;
     h += cone;
   }
-  const dm = Math.hypot(x - MESA[0], (z - MESA[1]) * 1.1) * (1 + 0.1 * N.fbm(x * 0.06, z * 0.06, 2));
+  const dm = Math.hypot(x - M0[0], (z - M0[1]) * 1.1) * (1 + 0.1 * N.fbm(x * 0.06, z * 0.06, 2));
   h += sstep(10.5 * HS, 8.8 * HS, dm) * (7.5 + N.fbm(x * 0.12, z * 0.12, 2) * 0.7);
-  h += sstep(4.5 * HS, 3.2 * HS, Math.hypot(x - MESA[0] - 3, z - MESA[1] + 3)) * 3;
-  const dt = Math.hypot(x - TERRACE[0], (z - TERRACE[1]) * 1.1) + N.fbm(x * 0.045, z * 0.045, 2) * 3.5;
+  h += sstep(4.5 * HS, 3.2 * HS, Math.hypot(x - M0[0] - 3, z - M0[1] + 3)) * 3;
+  const dt = Math.hypot(x - T0[0], (z - T0[1]) * 1.1) + N.fbm(x * 0.045, z * 0.045, 2) * 3.5;
   const hill = 8.1 * sstep(12.5 * HS, 2.5, dt);
   if (hill > 0.01) { const q = hill / 0.9, fl = Math.floor(q), fr = q - fl; h += (fl + sstep(0.62, 1, fr)) * 0.9; }
   for (const [ix, iz, r] of [[-59, 31, 4], [-53, -42, 3.5], [-12, 54, 3], [-82, -8, 5], [-73, -60, 4], [-37, 62, 4.5], [-84, 52, 3.5], [-96, 22, 3], [-28, -70, 3.5]]) for (const sx of [ix, 2 * AXIS - ix]) {
     const di = Math.hypot(x - sx, z - iz) + N.fbm(mx * 0.2, z * 0.2, 2) * 1.4;
     if (di < r + 6) h = Math.max(h, mix(-9, 3, sstep(r + 6, r * 0.3, di)) + N.ridge(mx * 0.3, z * 0.3, 2) * 1.6 * sstep(r, 0, di));
   }
-  const wi = tileField(x, z, isRiver);
+  const wi = tileField(xw, zw, isRiver);
   if (wi > 0) h = mix(h, Math.min(h, -1.5), sstep(0.42, 0.72, wi));
   return h;
 }
 
-export const GRID = { x0: -110, z0: -88, cell: 0.6, nx: 380, nz: 290 };
+export const GRID = { x0: -138, z0: -111, cell: 0.66, nx: 424, nz: 333 };
 let HG = null;
 export function buildHeightGrid() {
   const { x0, z0, cell, nx, nz } = GRID;
@@ -131,14 +135,15 @@ export function classify() {
       }
       const m = sum / 25;
       let t = 'S';
-      const dv = Math.hypot(cx - VOLCANO[0], cz - VOLCANO[1]);
-      const dt = Math.hypot(cx - TERRACE[0], (cz - TERRACE[1]) * 1.1);
+      const qx = ox(cx), qz = oz(cz);
+      const dv = Math.hypot(qx - V0[0], qz - V0[1]);
+      const dt = Math.hypot(qx - T0[0], (qz - T0[1]) * 1.1);
       if (isRiver(c, r) || wet > 12) t = 'W';
       else if (dv < 9) t = 'G';
       else if (dt < 11 * HS && m > 0.9) t = 'T';
       else if (m > 4.2 || mxh - mn > 4.5) t = 'H';
       else if (m < 1.1 && wet > 0) t = 'P';
-      else if (Math.hypot(cx - AXIS, cz - 4) < 14) t = 'K';
+      else if (Math.hypot(qx - AXIS, qz - 4) < 14) t = 'K';
       else if (N2.fbm(Math.abs(c - MID) * 0.25 + 0.3, r * 0.25, 2) > 0.2) t = 'A';
       row.push(t);
     }
@@ -146,7 +151,7 @@ export function classify() {
   }
   const set = (c, r, t) => { MAP[r][c] = t; };
   for (const [c, r] of [FORTS.blue, FORTS.red]) set(c, r, 'F');
-  const vill = [[11, 13], [16, 26], [18, 15], [10, 26], [15, 19], [20, 22], [6, 20], [21, 8]].map(([c, r]) => [MID - Math.round((24 - c) * SC), Math.floor(((-52.5 + 3 * r) * SC - Z0) / TILE)]);
+  const vill = [[11, 13], [16, 26], [18, 15], [10, 26], [15, 19], [20, 22], [6, 20], [21, 8]].map(([c, r]) => [MID - Math.round((24 - c) * SC * K), Math.floor(((-52.5 + 3 * r) * SC * K - Z0) / TILE)]);
   const villages = [];
   for (const [vc, vr] of vill) {
     let best = null, bd = 1e9;
@@ -178,7 +183,7 @@ export function classify() {
     }
   };
   road(FORTS.blue, LORD_TILES.lordDarat);
-  for (const v of villages.slice(0, 5)) road(FORTS.blue, v);
+  for (const v of villages.slice(0, 6)) road(FORTS.blue, v);
   MAP[LORD_TILES.lordDarat[1]][LORD_TILES.lordDarat[0]] = 'K';
   return MAP;
 }
@@ -199,7 +204,7 @@ export function terrainColor(x, z, h, ny, out, hexToLin) {
   const mx = Math.abs(x - AXIS);
   const nv = N2.fbm(mx * 0.09, z * 0.09, 3);
   const nf = N2.n2(x * 0.6, z * 0.6);
-  let col = natural(x, z, h, slope, nv), jitter = 0.05;
+  let col = natural(ox(x), oz(z), h, slope, nv), jitter = 0.05;
   const tt = worldToTile(x, z);
   if (tt && h > -0.3) {
     const [c, r] = tt; const t = MAP[r][c];
@@ -217,7 +222,7 @@ export function terrainColor(x, z, h, ny, out, hexToLin) {
       if ((onH || onV) && slope < 0.5 && t !== 'F') { col = PAL.road; jitter = 0.03; }
     }
   }
-  const glow = lavaGlow(x, z, h);
+  const glow = lavaGlow(ox(x), oz(z), h);
   hexToLin(col, out);
   const j = 1 + nf * jitter; out[0] *= j; out[1] *= j; out[2] *= j;
   if (glow > 0) { out[0] = mix(out[0], 1.0, glow); out[1] = mix(out[1], 0.18, glow); out[2] = mix(out[2], 0.02, glow); }
@@ -225,9 +230,9 @@ export function terrainColor(x, z, h, ny, out, hexToLin) {
 }
 
 function natural(x, z, h, slope, nv) {
-  const dv = Math.hypot(x - VOLCANO[0], z - VOLCANO[1]);
-  const dm = Math.hypot(x - MESA[0], (z - MESA[1]) * 1.1);
-  const dt = Math.hypot(x - TERRACE[0], (z - TERRACE[1]) * 1.1);
+  const dv = Math.hypot(x - V0[0], z - V0[1]);
+  const dm = Math.hypot(x - M0[0], (z - M0[1]) * 1.1);
+  const dt = Math.hypot(x - T0[0], (z - T0[1]) * 1.1);
   if (h < -0.35) return h < -3 ? 0xB79A63 : PAL.seabed;
   if (h < 0.55 && slope < 0.45) return h < 0.12 ? PAL.wetSand : (slope > 0.2 ? PAL.sandShade : PAL.sand);
   if (dv < 17 * HS && h > 3) {
@@ -257,7 +262,7 @@ function natural(x, z, h, slope, nv) {
 }
 
 function lavaGlow(x, z, h) {
-  const dv = Math.hypot(x - VOLCANO[0], z - VOLCANO[1]);
+  const dv = Math.hypot(x - V0[0], z - V0[1]);
   let g = 0;
   if (dv < 4.4) g = sstep(18.5, 16.5, h) * 0.95;
   for (const p of LAVA) {

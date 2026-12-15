@@ -29,13 +29,13 @@ const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 3000
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.06;
 controls.rotateSpeed = 0.45; controls.zoomSpeed = 0.55; controls.panSpeed = 0.6;
-controls.minDistance = 10; controls.maxDistance = 520;
+controls.minDistance = 10; controls.maxDistance = 680;
 controls.minPolarAngle = 0.2; controls.maxPolarAngle = 1.25;
 controls.screenSpacePanning = false;
 const HOME = new THREE.Vector3(W.AXIS, 0, 0);
 function homeView() {
   const portrait = innerHeight > innerWidth;
-  const dist = portrait ? 430 : 285, pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
+  const dist = portrait ? 560 : 370, pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
   const pos = new THREE.Vector3(Math.sin(az) * Math.sin(pol) * dist, Math.cos(pol) * dist, Math.cos(az) * Math.sin(pol) * dist).add(HOME);
   return { pos, target: HOME.clone() };
 }
@@ -48,11 +48,11 @@ su.rayleigh.value = 1.1; su.mieCoefficient.value = 0.004; su.mieDirectionalG.val
 scene.add(sky);
 const sun = new THREE.DirectionalLight(0xfff1d6, 2.5);
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -128, right: 128, top: 108, bottom: -108, near: 10, far: 600 });
+Object.assign(sun.shadow.camera, { left: -166, right: 166, top: 140, bottom: -140, near: 10, far: 760 });
 sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.06;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x7a8f52, 0.55); scene.add(hemi);
-scene.fog = new THREE.Fog(0xbfe3f2, 380, 1200);
+scene.fog = new THREE.Fog(0xbfe3f2, 480, 1500);
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT = null;
 const sunDir = new THREE.Vector3();
@@ -65,7 +65,7 @@ function setTime(key) {
   timeKey = key; const t = TIMES[key];
   sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - t.elev), THREE.MathUtils.degToRad(t.az));
   su.sunPosition.value.copy(sunDir); su.turbidity.value = t.turb;
-  sun.position.copy(sunDir).multiplyScalar(280).add(HOME); sun.target.position.copy(HOME);
+  sun.position.copy(sunDir).multiplyScalar(360).add(HOME); sun.target.position.copy(HOME);
   sun.color.setHex(t.sunCol); sun.intensity = t.sunI; hemi.intensity = t.hemiI;
   scene.fog.color.setHex(t.fog); renderer.toneMappingExposure = t.exp;
   const envScene = new THREE.Scene(); const s2 = new Sky(); s2.scale.setScalar(1000);
@@ -257,8 +257,8 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
   } else if (t === 'H') {
     for (const [ox, oz] of EDGE) {
       const q = R(); const x = cx + ox + jitter(), z = cz + oz + jitter();
-      if (dv < 18 * W.HS) { if (q < 0.2 && W.heightAt(x, z) < 12) put(pines, x, z, 0.6 + R() * 0.3); else if (q < 0.45) put(rocks[q < 0.38 ? 0 : 2], x, z, 0.5 + R() * 0.6); }
-      else if (dm < 13 * W.HS) { if (q < 0.3) put(R() < 0.5 ? pines : trees[1], x, z, 0.6 + R() * 0.2); }
+      if (dv < 18 * W.HS * W.K) { if (q < 0.2 && W.heightAt(x, z) < 12) put(pines, x, z, 0.6 + R() * 0.3); else if (q < 0.45) put(rocks[q < 0.38 ? 0 : 2], x, z, 0.5 + R() * 0.6); }
+      else if (dm < 13 * W.HS * W.K) { if (q < 0.3) put(R() < 0.5 ? pines : trees[1], x, z, 0.6 + R() * 0.2); }
       else if (q < 0.25) put(rocks[2], x, z, 0.5 + R() * 0.5); else if (q < 0.38) put(trees[1], x, z, 0.6);
     }
   } else if (t === 'D') {
@@ -287,10 +287,10 @@ function addCandi(x, z, s, ry) {
 }
 {
   let best = W.TERRACE, bh = -1;
-  for (let k = 0; k < 500; k++) { const x = W.TERRACE[0] + (R() - 0.5) * 12, z = W.TERRACE[1] + (R() - 0.5) * 12; const h = W.heightAt(x, z); if (h > bh) { bh = h; best = [x, z]; } }
+  for (let k = 0; k < 500; k++) { const x = W.TERRACE[0] + (R() - 0.5) * 16, z = W.TERRACE[1] + (R() - 0.5) * 16; const h = W.heightAt(x, z); if (h > bh) { bh = h; best = [x, z]; } }
   const t = W.worldToTile(...best); const [cx, cz] = W.tileCenter(...t);
   addCandi(cx - 1.6, cz - 1.6, 0.42, 0.3);
-  addCandi(W.MESA[0] + 3, W.MESA[1] - 3, 0.5, -0.3);
+  addCandi(W.MESA[0] + 4, W.MESA[1] - 4, 0.5, -0.3);
 }
 for (const m of candiList) for (const s of [-1, 1]) {
   const off = new THREE.Vector3(s * 1.1, 0, 4.2 * m.scale.x + 0.3).applyAxisAngle(new THREE.Vector3(0, 1, 0), m.rotation.y);
@@ -326,7 +326,7 @@ const smokeTex = (() => {
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 })();
 PW.smokeTex = smokeTex;
-const crater = new THREE.Vector3(W.VOLCANO[0], W.heightAt(W.VOLCANO[0] + 4.6, W.VOLCANO[1]), W.VOLCANO[1]);
+const crater = new THREE.Vector3(W.VOLCANO[0], W.heightAt(W.VOLCANO[0] + 4.6 * W.K, W.VOLCANO[1]), W.VOLCANO[1]);
 const smoke = [];
 for (let i = 0; i < 30; i++) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x8a8580, transparent: true, depthWrite: false, opacity: 0 }));
@@ -337,7 +337,7 @@ const clouds = [];
 const cloudMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, transparent: true, opacity: 0.8, emissive: 0xffc9a0, emissiveIntensity: 0.05, color: 0xf3e6dc, depthWrite: false });
 for (let i = 0; i < 11; i++) {
   const m = new THREE.Mesh(P.cloudGeo(i + 3), cloudMat);
-  m.position.set(-260 + R() * 520, 58 + R() * 20, -130 + R() * 230); m.scale.setScalar(0.8 + R() * 0.8);
+  m.position.set(-340 + R() * 680, 62 + R() * 24, -170 + R() * 300); m.scale.setScalar(0.8 + R() * 0.8);
   m.userData.sp = 2.2 + R() * 1.6; scene.add(m); clouds.push(m);
 }
 // birds: small V-formation flocks circling the island
@@ -345,7 +345,7 @@ const birdMat = new THREE.MeshStandardMaterial({ color: 0x2d2a2a, flatShading: t
 const wingGeo = (s) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.35, 0, 0, 0.35, s * 1.5, 0.1, -0.05], 3)); g.computeVertexNormals(); return g; };
 const bodyGeo = new THREE.ConeGeometry(0.16, 1.0, 4).rotateZ(-Math.PI / 2);
 const flocks = [];
-for (const [cx, cz, rx, rz, y, sp, n] of [[4, -6, 70, 50, 24, 0.07, 7], [-20, 10, 46, 34, 18, -0.09, 5], [30, -20, 52, 40, 30, 0.06, 6]]) {
+for (const [cx, cz, rx, rz, y, sp, n] of [[4, -8, 90, 66, 26, 0.055, 7], [-26, 13, 60, 44, 20, -0.07, 5], [40, -26, 68, 52, 32, 0.05, 6], [4, 50, 40, 20, 16, 0.08, 4]]) {
   const birds = [];
   for (let i = 0; i < n; i++) {
     const g = new THREE.Group(); const body = new THREE.Mesh(bodyGeo, birdMat);
@@ -359,7 +359,7 @@ for (const [cx, cz, rx, rz, y, sp, n] of [[4, -6, 70, 50, 24, 0.07, 7], [-20, 10
 }
 // ships: prau sailing on wide loops around the island
 const boatGeo = P.boatGeo(); const boats = [];
-for (const [rx, rz, sp, a0] of [[122, 96, 0.016, 0], [122, 96, 0.016, 3.2], [140, 112, -0.012, 1.4], [140, 112, -0.012, 4.6], [108, 90, 0.02, 2.3]]) {
+for (const [rx, rz, sp, a0] of [[158, 125, 0.013, 0], [158, 125, 0.013, 3.2], [180, 145, -0.01, 1.4], [180, 145, -0.01, 4.6], [140, 116, 0.016, 2.3], [140, 116, -0.015, 5.4]]) {
   const m = new THREE.Mesh(boatGeo, propMatDS); m.castShadow = true; m.scale.setScalar(1.2); scene.add(m);
   boats.push({ m, cx: W.AXIS, cz: 0, rx, rz, sp, a: a0 });
 }
@@ -408,8 +408,8 @@ function loop() {
   }
   lavaLight.intensity = 55 + Math.sin(t * 3.1) * 12;
   const camD = camera.position.distanceTo(controls.target);
-  cloudMat.opacity = THREE.MathUtils.clamp((camD - 60) / 160, 0.1, 0.75);
-  for (const c of clouds) { c.position.x += dt * c.userData.sp; c.position.z += dt * 0.6; if (c.position.x > 270) { c.position.x = -270; c.position.z = -130 + R() * 230; } if (c.position.z > 120) c.position.z = -140; }
+  cloudMat.opacity = THREE.MathUtils.clamp((camD - 80) / 200, 0.1, 0.75);
+  for (const c of clouds) { c.position.x += dt * c.userData.sp; c.position.z += dt * 0.6; if (c.position.x > 350) { c.position.x = -350; c.position.z = -170 + R() * 300; } if (c.position.z > 150) c.position.z = -180; }
   for (const f of flocks) {
     f.a += dt * f.sp; const dir = Math.sign(f.sp);
     const x = f.cx + Math.cos(f.a) * f.rx, z = f.cz + Math.sin(f.a) * f.rz;
