@@ -14,16 +14,20 @@ const PW = (window.PW = {});
 const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
-const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel'];
+const STYLES = ['matte', 'lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel', 'mungil'];
 let STYLE = params.get('style') || 'matte'; // default Matte; ?style= previews other looks
 if (!STYLES.includes(STYLE)) STYLE = 'matte';
-const MATTE = STYLE === 'matte' || STYLE === 'kartun' || STYLE === 'miniatur'; // all previews share the matte ground and palette
-const TOON_GLSL = STYLE === 'kartun' ? `
+const MUNGIL = STYLE === 'mungil'; // tiny-planet preview: curved world, soft toon light, rounded props
+const MATTE = STYLE === 'matte' || STYLE === 'kartun' || STYLE === 'miniatur' || MUNGIL; // all previews share the matte ground and palette
+const TOON_GLSL = (STYLE === 'kartun' || MUNGIL) ? `
   { float dl = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
     float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
     float sh = dl / al;
     if (sh > 0.04) { float q = sh < 0.7 ? 0.45 : sh < 2.0 ? 1.45 : 2.6; reflectedLight.directDiffuse *= q / sh; } }` : '';
-const COZY = params.get('style') === 'cozy'; // trial: soft cozy look on top of the matte palette
+const COZY = params.get('style') === 'cozy' || MUNGIL;
+// curved world: everything drops away from the view centre so the island reads as a little planet
+const BEND_GLSL = MUNGIL ? `\n{ float bz = -mvPosition.z - 40.0; mvPosition.y -= (bz * bz * 0.0011 + mvPosition.x * mvPosition.x * 0.0009); }\n` : '';
+if (MUNGIL) THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace('gl_Position = projectionMatrix * mvPosition;', '#ifndef DEPTH_PACKING' + BEND_GLSL + '#endif\ngl_Position = projectionMatrix * mvPosition;'); // trial: soft cozy look on top of the matte palette
 const SMOOTH = STYLE === 'halus' || STYLE === 'ceria' || COZY, GLOSSY = STYLE === 'ceria', VOXEL = STYLE === 'voxel', BLOCKY = STYLE === 'blok' || VOXEL;
 const PIX = (v) => VOXEL ? `\n{ vec3 pq = floor(${v} * 6.0 + 0.001); float pn = fract(sin(dot(pq, vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.84 + 0.3 * pn; }` : '';
 const isMobile = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
@@ -379,7 +383,7 @@ if (BLOCKS) {
     uniforms, transparent: true, depthWrite: false, fog: true,
     vertexShader: `varying vec3 vW;
       #include <fog_pars_vertex>
-      void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+      void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix * wp;${BEND_GLSL} gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `uniform sampler2D uH; uniform vec4 uB; uniform vec3 uDeep, uShallow, uFoam, uSky, uSunDir, uSunCol; varying vec3 vW;
@@ -421,7 +425,7 @@ if (BLOCKS) {
         gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vW);
       }`,
   });
-  water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), mat);
+  water = new THREE.Mesh(new THREE.PlaneGeometry(MUNGIL ? 900 : 3000, MUNGIL ? 900 : 3000, MUNGIL ? 180 : 1, MUNGIL ? 180 : 1).rotateX(-Math.PI / 2), mat);
   water.renderOrder = 2; scene.add(water);
 }
 
@@ -737,7 +741,7 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { mungil: 'saturate(1.3) brightness(1.06) contrast(1.02)', matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
   if (MATTE) { // softer late-afternoon light, gentle shadows
@@ -747,6 +751,7 @@ setTime('sore');
     if (water) water.material.uniforms.uSunDir.value.copy(sunDir);
   }
   if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
+  if (MUNGIL) { hemi.intensity *= 1.55; sun.intensity = 2.3; hemi.groundColor.setHex(0xb0c890); renderer.toneMappingExposure = 1.0; }
   if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
   if (VOXEL) { hemi.intensity *= 1.5; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.95; }); }
   else if (BLOCKY) { hemi.intensity *= 1.6; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.38; m.metalness = 0; }); }
@@ -761,7 +766,7 @@ setTime('sore');
   }
   const NAMES = { matte: 'Matte', lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria', voxel: 'Voxel' };
   const b = document.getElementById('btn-style');
-  if (b) { const LOOKS = ['matte', 'cozy', 'kartun', 'miniatur'], LN = { matte: 'Lowpoly', cozy: 'Cozy halus', kartun: 'Kartun cel-shading', miniatur: 'Miniatur diorama' }; const cur = params.get('style') && LOOKS.includes(params.get('style')) ? params.get('style') : 'matte';
+  if (b) { const LOOKS = ['matte', 'cozy', 'kartun', 'miniatur', 'mungil'], LN = { matte: 'Lowpoly', cozy: 'Cozy halus', kartun: 'Kartun cel-shading', miniatur: 'Miniatur diorama', mungil: 'Pulau Mungil' }; const cur = params.get('style') && LOOKS.includes(params.get('style')) ? params.get('style') : 'matte';
     b.textContent = '🎨'; b.dataset.tip = '<b>Gaya visual: ' + LN[cur] + '</b>Ketuk untuk mencoba gaya berikutnya (halaman dimuat ulang).';
     b.onclick = () => { const n = LOOKS[(LOOKS.indexOf(cur) + 1) % LOOKS.length]; const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
 }
