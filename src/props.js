@@ -403,3 +403,16 @@ export function bushGeoSmooth() {
   [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, [0x6CBF4A, 0x7ACB52, 0x5DB04B][i], 0.85)));
   return merge(parts, true);
 }
+
+// toy-brick variants for the "blok" style
+export function treeGeoBlock(variant = 0) {
+  const parts = [];
+  parts.push(paint(T(new THREE.BoxGeometry(0.34, 1.5, 0.34), 0, 0.75, 0), 0x8A5A36));
+  const greens = variant === 0 ? [0x4CC94A, 0x3DB83F] : [0x2FA650, 0x3CBF5E];
+  if (variant === 0) { parts.push(paint(T(new THREE.BoxGeometry(1.9, 1.3, 1.9), 0, 2.1, 0), greens[0])); parts.push(paint(T(new THREE.BoxGeometry(1.1, 0.8, 1.1), 0.1, 3.0, 0.05), greens[1])); }
+  else { parts.push(paint(T(new THREE.BoxGeometry(1.6, 0.9, 1.6), 0, 1.9, 0), greens[0])); parts.push(paint(T(new THREE.BoxGeometry(1.1, 0.8, 1.1), 0, 2.7, 0), greens[1])); parts.push(paint(T(new THREE.BoxGeometry(0.6, 0.6, 0.6), 0, 3.4, 0), greens[0])); }
+  return merge(parts);
+}
+export function bushGeoBlock() {
+  return merge([paint(T(new THREE.BoxGeometry(0.9, 0.6, 0.9), 0, 0.3, 0), 0x4CC94A), paint(T(new THREE.BoxGeometry(0.5, 0.45, 0.5), 0.45, 0.25, 0.2), 0x3DB83F)]);
+}

@@ -14,7 +14,7 @@ const PW = (window.PW = {});
 const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
-const STYLES = ['lowpoly', 'kartun', 'halus', 'miniatur'];
+const STYLES = ['lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria'];
 let STYLE = params.get('style') || (() => { try { return localStorage.getItem('pw_style'); } catch (e) { return null; } })() || 'lowpoly';
 if (!STYLES.includes(STYLE)) STYLE = 'lowpoly';
 const TOON_GLSL = STYLE === 'kartun' ? `
@@ -22,7 +22,7 @@ const TOON_GLSL = STYLE === 'kartun' ? `
     float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
     float sh = dl / al;
     if (sh > 0.04) { float q = sh < 0.7 ? 0.45 : sh < 2.0 ? 1.45 : 2.6; reflectedLight.directDiffuse *= q / sh; } }` : '';
-const SMOOTH = STYLE === 'halus';
+const SMOOTH = STYLE === 'halus' || STYLE === 'ceria', GLOSSY = STYLE === 'ceria', BLOCKY = STYLE === 'blok';
 const isMobile = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 let quality = isMobile ? 1 : 2;
 
@@ -121,7 +121,44 @@ W.buildHeightGrid();
 W.classify();
 const HG = W.heightGrid();
 const { x0: GX0, z0: GZ0, cell: GC, nx: GNX, nz: GNZ } = W.GRID;
+function buildTerrainBlocks() { // toy-brick look: terraced square columns with plastic sides
+  const B = 2, Q = 0.5, w = GNX + 1, nbx = Math.floor(GNX / B), nbz = Math.floor(GNZ / B);
+  const pos = [], col = [], glow = [], tmp = [0, 0, 0], cc = new THREE.Color();
+  const hexToLin = (hex, out) => { cc.setHex(hex); out[0] = cc.r; out[1] = cc.g; out[2] = cc.b; };
+  const H = new Float32Array(nbx * nbz), C = new Float32Array(nbx * nbz * 3), G = new Float32Array(nbx * nbz);
+  const hAt = (i, j) => HG[Math.min(GNZ, j) * w + Math.min(GNX, i)];
+  for (let bj = 0; bj < nbz; bj++) for (let bi = 0; bi < nbx; bi++) {
+    const i = bi * B + 1, j = bj * B + 1, h = hAt(i, j);
+    const sl = Math.hypot(hAt(i + 1, j) - hAt(i - 1, j), hAt(i, j + 1) - hAt(i, j - 1)) / (2 * GC);
+    const k = bj * nbx + bi; H[k] = Math.round(h / Q) * Q;
+    G[k] = W.terrainColor(GX0 + i * GC, GZ0 + j * GC, h, 1 / Math.sqrt(1 + sl * sl), tmp, hexToLin);
+    C[k * 3] = tmp[0]; C[k * 3 + 1] = tmp[1]; C[k * 3 + 2] = tmp[2];
+  }
+  const quad = (a, b, c, d, r, g, bl, gl) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let n = 0; n < 6; n++) { col.push(r, g, bl); glow.push(gl); } };
+  const S = B * GC;
+  for (let bj = 0; bj < nbz; bj++) for (let bi = 0; bi < nbx; bi++) {
+    const k = bj * nbx + bi, x = GX0 + bi * S, z = GZ0 + bj * S, h = H[k], r = C[k * 3], g = C[k * 3 + 1], b = C[k * 3 + 2];
+    // top, with a light checker so the bricks read
+    const ck = (bi + bj) & 1 ? 1.0 : 0.94;
+    quad([x, h, z], [x, h, z + S], [x + S, h, z + S], [x + S, h, z], r * ck, g * ck, b * ck, G[k]);
+    // walls toward +x and +z neighbours (and their mirror when the neighbour is higher)
+    for (const [di, dj] of [[1, 0], [0, 1]]) {
+      const ni = bi + di, nj = bj + dj; if (ni >= nbx || nj >= nbz) continue;
+      const nk = nj * nbx + ni, nh = H[nk]; if (nh === h) continue;
+      const hi = Math.max(h, nh), lo = Math.min(h, nh), src = h > nh ? k : nk, f = 0.72;
+      const sr = C[src * 3] * f, sg = C[src * 3 + 1] * f, sb = C[src * 3 + 2] * f;
+      if (di) { const X = x + S; if (h > nh) quad([X, hi, z], [X, hi, z + S], [X, lo, z + S], [X, lo, z], sr, sg, sb, 0); else quad([X, hi, z + S], [X, hi, z], [X, lo, z], [X, lo, z + S], sr, sg, sb, 0); }
+      else { const Z = z + S; if (h > nh) quad([x + S, hi, Z], [x, hi, Z], [x, lo, Z], [x + S, lo, Z], sr, sg, sb, 0); else quad([x, hi, Z], [x + S, hi, Z], [x + S, lo, Z], [x, lo, Z], sr, sg, sb, 0); }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('glow', new THREE.Float32BufferAttribute(glow, 1));
+  geo.computeVertexNormals(); return geo;
+}
 function buildTerrain() {
+  if (BLOCKY) return buildTerrainBlocks();
   const cells = GNX * GNZ;
   const pos = new Float32Array(cells * 18), col = new Float32Array(cells * 18), glow = new Float32Array(cells * 6);
   const w = GNX + 1, tmp = [0, 0, 0], cc = new THREE.Color();
@@ -393,10 +430,10 @@ for (let k = 0; k < 6000; k++) {
   if (h < -0.3 && h > -2.5 && R() < 0.03) rocks[k % 3].push({ x, y: h + 0.15, z, ry: R() * 6, s: 0.5 + R() * 0.8, tint: 0.8 + R() * 0.2 });
 }
 instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true);
-const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })) : propMat;
-const TG = SMOOTH ? P.treeGeoSmooth : P.treeGeo;
+const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: GLOSSY ? 0.28 : 0.9 })) : propMat;
+const TG = BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
 instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true);
-instanced(P.pineGeo(), pines, propMat, true); instanced(SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
+instanced(P.pineGeo(), pines, propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
 // village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
 const fences = [], lamps = [], pots = [];
@@ -532,10 +569,12 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
   if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
+  if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
+  if (BLOCKY) { hemi.intensity *= 1.6; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.38; m.metalness = 0; }); }
   if (STYLE === 'miniatur') {
     for (const side of ['top', 'bottom']) {
       const d = document.createElement('div');
@@ -545,7 +584,7 @@ setTime('sore');
     }
     const v = document.createElement('div'); v.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 55%,rgba(30,15,5,.45))'; document.getElementById('app').appendChild(v);
   }
-  const NAMES = { lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur' };
+  const NAMES = { lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria' };
   const b = document.getElementById('btn-style');
   if (b) { b.textContent = 'Gaya: ' + NAMES[STYLE]; b.onclick = () => { const n = STYLES[(STYLES.indexOf(STYLE) + 1) % STYLES.length]; try { localStorage.setItem('pw_style', n); } catch (e) {} const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
 }
