@@ -1,0 +1,24 @@
+<!doctype html><html><body style="margin:0">
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import {build,buildKebo} from './build.js';
+import * as EX from './extra.js'; window.EXTRA={elang:EX.elang,ketapel:EX.ketapel,prau:EX.prau};
+const q=new URLSearchParams(location.search); const names=q.get('u').split(',');
+const R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); R.setSize(innerWidth,innerHeight); R.toneMapping=THREE.NeutralToneMapping; R.shadowMap.enabled=true; document.body.appendChild(R.domElement);
+const S=new THREE.Scene(); S.background=new THREE.Color(0xdbe9cf);
+const sun=new THREE.DirectionalLight(0xfff2dc,2.4); sun.position.set(-6,10,7); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12}); S.add(sun);
+S.add(new THREE.HemisphereLight(0xe8f2ff,0x8aa86a,1.1));
+const gm=new THREE.Mesh(new THREE.PlaneGeometry(60,60).rotateX(-PI()/2),new THREE.MeshStandardMaterial({color:0x8db85e,roughness:1})); gm.receiveShadow=true; S.add(gm);
+function PI(){return Math.PI}
+let x=0; const all=[];
+for(const n of names){const R0= n==='kebo'?await buildKebo(): (window.EXTRA&&EXTRA[n])?await EXTRA[n](): await build(n); const {o,anims,H}=R0; const s=R0.fixed?1:(n==='kebo'?2.2:1.8)/H; o.scale.multiplyScalar(s);
+  if(q.get('export')){const buf=await new GLTFExporter().parseAsync(o,{binary:true,animations:anims}); window.OUT=Array.from(new Uint8Array(buf)); document.title='ok'; throw 0;}
+  const mx=new THREE.AnimationMixer(o); const c=anims.find(a=>a.name===(q.get('clip')||'Idle'))||anims[0]; mx.clipAction(c).play(); mx.setTime(c.duration*(+q.get('t')||0.2));
+  const bb=new THREE.Box3().setFromObject(o); const w=bb.max.x-bb.min.x; o.position.x=x-bb.min.x; x+=w+0.5; S.add(o); all.push(o);}
+const cx=(x-0.5)/2; all.forEach(o=>o.position.x-=cx);
+const cam=new THREE.PerspectiveCamera(30,innerWidth/innerHeight,0.1,200); const d=Math.max(x*0.9,5)*(+q.get('dz')||1);
+const az=+(q.get('az')||20)*Math.PI/180; cam.position.set(Math.sin(az)*d,d*0.45,Math.cos(az)*d); cam.lookAt(0,0.9,0);
+R.render(S,cam); document.title='ok';
+</script></body></html>
