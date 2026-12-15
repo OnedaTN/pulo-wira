@@ -54,7 +54,10 @@ export function initGame(ctx) {
   function makeUnit(type, team, c, r) {
     const T = TYPES[type]; const g = new THREE.Group(); scene.add(g);
     const u = { id: units.length, type, T: T.hero ? { ...T } : T, team, items: [], c, r, hp: T.hp, maxHp: T.hp, hpShown: T.hp, cd: [0, 0], acted: false, moved: false, g, dead: false, bob: Math.random() * 6 };
-    if (T.model) {
+    if (T.fort) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.4, 2.6).translate(0, 1.7, 0), new THREE.MeshBasicMaterial({ visible: false }));
+      u.vis = m; u.h = 4.2; u.baseScale = 1; g.add(m);
+    } else if (T.model) {
       const m = new THREE.Mesh(lordGeo[T.model], lordMat.clone()); m.castShadow = true; m.scale.setScalar(T.mscale || { golem: 0.62, naga: 0.7, serpent: 0.78 }[T.model]);
       u.vis = m; u.h = T.mh || { golem: 2.8, naga: 2.5, serpent: 2.8 }[T.model]; u.baseScale = m.scale.x; g.add(m);
     } else {
@@ -64,12 +67,12 @@ export function initGame(ctx) {
       const m = new THREE.Mesh(geo, mat); u.vis = m; u.h = h; u.baseScale = 1; u.flip = W.FORTS[team] && W.FORTS[team][0] > W.MID ? -1 : 1; m.scale.x = u.flip; g.add(m);
     }
     const blob = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
-    blob.position.y = 0.08; g.add(blob); u.blob = blob;
+    blob.position.y = 0.08; g.add(blob); u.blob = blob; if (T.fort) blob.visible = false;
     u.ring = null;
     u.hpCv = document.createElement('canvas'); u.hpCv.width = 128; u.hpCv.height = 32;
     u.hpTex = new THREE.CanvasTexture(u.hpCv); u.hpTex.colorSpace = THREE.SRGBColorSpace;
     u.hpBar = new THREE.Sprite(new THREE.SpriteMaterial({ map: u.hpTex, depthTest: false, transparent: true }));
-    u.hpBar.scale.set(1.25, 0.31, 1); u.hpBar.renderOrder = 10; u.hpBar.position.y = u.h + 0.4; g.add(u.hpBar); hpCanvas(u);
+    u.hpBar.scale.set(T.fort ? 2.6 : 1.25, T.fort ? 0.5 : 0.31, 1); u.hpBar.renderOrder = 10; u.hpBar.position.y = u.h + 0.4; g.add(u.hpBar); hpCanvas(u);
     placeAt(u, c, r); units.push(u);
     if (!T.model && M.hasModel(type)) M.loadModel(type).then((base) => {
       if (u.dead) return;
@@ -78,7 +81,7 @@ export function initGame(ctx) {
       u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; g.add(u.mdl); u.vis.material.visible = false;
       u.mixer.addEventListener('finished', (e) => { if (e.action !== u.acts.Death && !u.dead) play(u, 'Idle'); });
       const [fc, fr] = W.FORTS[team] || [W.MID, W.FOLD_R]; const [cx, cz] = W.tileCenter(W.MID, W.FOLD_R), [px, pz] = W.tileCenter(c, r);
-      u.mdl.rotation.y = Math.atan2(cx - px, cz - pz); play(u, 'Idle');
+      u.mdl.rotation.y = Math.atan2(cx - px, cz - pz); play(u, 'Idle'); if (u.items && u.items.length) dress(u, u.items);
       u.mixer.update(Math.random() * 2);
     }).catch((e) => console.warn('model', type, e));
     return u;
@@ -147,8 +150,9 @@ export function initGame(ctx) {
     if (u.shield) d += 0.2;
     return d;
   }
+  const guardsOf = (f) => Math.min(3, units.filter((u) => !u.dead && u.team === f.team && !u.T.fort && Math.abs(u.c - f.c) + Math.abs(u.r - f.r) <= 1).length);
   function calc(att, def, skill) {
-    let atk = att.T.atk + (skill ? skill.bonus : 0);
+    let atk = att.T.atk + (skill ? skill.bonus : 0) + (att.T.fort ? 4 * guardsOf(att) : 0);
     if (att.type === 'anoman' && W.tileAt(att.c, att.r) === 'A') atk += 3;
     const adv = att.T.adv.includes(classOf(def)) ? 1.25 : 1;
     const crit = Math.random() < 0.1;
@@ -190,12 +194,13 @@ export function initGame(ctx) {
   const targetsFrom = (u) => enemiesOf(u).filter((e) => canHit(u, e));
 
   // ------------------------------------------------------------ UI
+  let gameStart = 0, finalOn = false, lastClock = '';
   let state = 'pick', sel = null, moveSet = [], action = 'atk', turn = 1, animMode = 'full', skipStreak = 0, seenTypes = new Set();
   const TEAM_NAME = { blue: 'Pasukan biru (kamu)', red: 'Pasukan merah (AI)', green: 'Pasukan hijau (AI)', purple: 'Pasukan ungu (AI)', neutral: 'Lord netral' };
   const TEAM_SHORT = { blue: 'Biru', red: 'Merah (AI)', green: 'Hijau (AI)', purple: 'Ungu (AI)' };
   let aiTeam = 'red';
-  const alive = (team) => units.some((u) => !u.dead && u.team === team && !u.T.guard && !u.T.lord);
-  const CP_MAX = 6, MAX_TURN = 15, LORD_TURN = 6, BIRD_MAX = 3, TAX = 15, FORT_TAX = 25;
+  const alive = (team) => !(kingdom[team] && kingdom[team].out) && units.some((u) => !u.dead && u.team === team && (u.T.fort || (!u.T.guard && !u.T.lord)));
+  const CP_MAX = 6, FINAL_AT = (+params.get('final') || 900) * 1000, LORD_TURN = 6, BIRD_MAX = 3, TAX = 15, FORT_TAX = 25;
   const kingdom = Object.fromEntries(W.TEAMS.map((t) => [t, { gold: 100, cp: CP_MAX }]));
   const villages = []; // { c, r, owner, pending: {team, id} | null, guardDue: team | null, flag }
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') villages.push({ c, r, owner: null, pending: null, guardDue: null, flag: null });
@@ -206,15 +211,16 @@ export function initGame(ctx) {
   function spend(u) { if (!u.spent && !freeUnit(u)) { u.spent = true; kingdom[u.team].cp--; setTop(); } }
   const TEAM_HEX = { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 };
   const flagGeo = new THREE.PlaneGeometry(0.9, 0.55).translate(0.45, 0, 0), poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 5).translate(0, 1.1, 0);
+  function raiseFlag(v, team) { // old banner slides down, the new one rises and waves (none on neutral villages)
+    const [x, z] = W.tileCenter(v.c, v.r), y0 = groundY(v.c, v.r);
+    if (!v.flag) { const g = ctx.makeBanner(team || 'blue', 2.6, 1.0); g.position.set(x - 0.55, y0, z - 0.2); g.userData.cloth.position.y = 0.3; g.userData.cloth.visible = false; scene.add(g); v.flag = g; }
+    const cl = v.flag.userData.cloth, top = 2.6 - 0.36;
+    const down = cl.visible ? tween(0.45, (k) => { cl.position.y = top - (top - 0.3) * k; }) : Promise.resolve();
+    down.then(() => { if (!team) { cl.visible = false; return; } cl.material = ctx.flagMats[team]; cl.visible = true; ringFX(new THREE.Vector3(x, y0 + 0.3, z), new THREE.Color(ctx.TEAM_HEX[team]).multiplyScalar(2), 2.2, 0.6); sparks(new THREE.Vector3(x, y0 + 0.6, z), [ctx.TEAM_HEX[team], 0xFFE7A0], 18, 1.2, 2.5, 0.7); return tween(0.8, (k) => { cl.position.y = 0.3 + (top - 0.3) * (1 - (1 - k) ** 3); }); });
+  }
   function setOwner(v, team) {
     v.owner = team; v.pending = null; v.guardDue = team;
-    if (!v.flag) {
-      const [x, z] = W.tileCenter(v.c, v.r); const g = new THREE.Group(); g.position.set(x + 1.05, groundY(v.c, v.r), z - 1.05);
-      g.add(new THREE.Mesh(poleGeo, new THREE.MeshStandardMaterial({ color: 0x5a3e28 })));
-      const f = new THREE.Mesh(flagGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide })); f.position.y = 1.9; g.add(f); g.userData.f = f;
-      scene.add(g); v.flag = g;
-    }
-    v.flag.userData.f.material.color.setHex(TEAM_HEX[team]);
+    raiseFlag(v, team);
     if (team === 'blue' || seen(v.c, v.r)) floatText(new THREE.Vector3(...W.tileCenter(v.c, v.r)).setY(groundY(v.c, v.r) + 2.5), 'Desa direbut', 'heal');
   }
   function captureHere(u) { // 1 action: neutral village is taken now, an enemy village after holding it one full turn
@@ -240,12 +246,27 @@ export function initGame(ctx) {
     mustika: { ic: '💍', n: 'Cincin Mustika', cost: 90, d: '+1 mana tiap giliran dan +4 mana sekarang', fx: (T, u) => { T.manaRegen = (T.manaRegen || 0) + 1; gainMana(u, 4); } },
     jamu: { ic: '🍵', n: 'Jamu Kuat', cost: 45, d: 'Sekali pakai: pulihkan 15 HP hero sekarang. Tidak memakai slot.', once: true, fx: (T, u) => { const h = Math.min(15, u.maxHp - u.hp); u.hp += h; u.hpShown = u.hp; hpCanvas(u); if (h) floatText(unitTop(u, 0.9), '+' + h, 'heal'); } },
   };
+  // looks: each entry attaches small meshes to rig bones and/or adds an aura; items and (later) skins share this
+  const LOOKS = {
+    keris: { aura: 0xFFC94A, attach: [{ bone: 'Hips', make: () => { const g = new THREE.Group(); const b = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.42, 4), new THREE.MeshStandardMaterial({ color: 0xD8D2C0, metalness: 0.8, roughness: 0.25, emissive: 0x553300 })); b.rotation.z = Math.PI; b.position.y = -0.2; const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.06), new THREE.MeshStandardMaterial({ color: 0xC9A227, metalness: 0.6, roughness: 0.3 })); g.add(b, h); g.rotation.z = 0.5; return g; }, pos: [0.2, 0, 0.12], size: 1 }] },
+    tameng: { aura: 0x7FC8FF, attach: [{ bone: 'LeftForeArm', make: () => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.05, 14), new THREE.MeshStandardMaterial({ color: 0xC9A15B, roughness: 0.8 })); const r = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.03, 6, 18), new THREE.MeshStandardMaterial({ color: 0x8A5A2B })); r.rotation.x = Math.PI / 2; m.add(r); m.rotation.z = Math.PI / 2; return m; }, pos: [0, 0.12, 0.08], size: 1 }] },
+    terompah: { aura: 0x7CFFB0, attach: [] },
+    mustika: { aura: 0x6FA8FF, attach: [{ bone: 'RightHand', make: () => new THREE.Mesh(new THREE.OctahedronGeometry(0.06), new THREE.MeshStandardMaterial({ color: 0x9FD0FF, emissive: 0x3A7BFF, emissiveIntensity: 2.5 })), pos: [0, 0.05, 0], size: 1 }] },
+  };
+  const auraTex = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 4, 32, 32, 31); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.55, 'rgba(255,255,255,.55)'); gr.addColorStop(0.75, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(cv); return t; })();
+  function dress(u, looks) {
+    if (u.dressing) for (const o of u.dressing) o.parent && o.parent.remove(o); u.dressing = [];
+    const col = new THREE.Color(0, 0, 0); let n = 0;
+    for (const id of looks) { const L = LOOKS[id]; if (!L) continue; if (L.aura != null) { col.add(new THREE.Color(L.aura)); n++; }
+      if (u.mdl) for (const a of L.attach) { const bone = u.mdl.getObjectByName(a.bone); if (!bone) continue; const m = a.make(); bone.updateWorldMatrix(true, false); const ws = new THREE.Vector3().setFromMatrixScale(bone.matrixWorld).x || 1; m.scale.multiplyScalar(a.size / ws * u.g.scale.x); m.position.set(...a.pos).multiplyScalar(1 / ws); bone.add(m); u.dressing.push(m); } }
+    if (n) { const ring = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: auraTex, color: col.multiplyScalar(1.6 / n), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 0.12; ring.userData.aura = true; u.g.add(ring); u.dressing.push(ring); u.aura = ring; } else u.aura = null;
+  }
   const heroOf = (team) => units.find((u) => !u.dead && u.team === team && u.T.hero);
   function buyItem(team, id) {
     const k = kingdom[team], it = ITEMS[id], h = heroOf(team); if (!k || !h || k.gold < it.cost) return false;
     if (!it.once && (h.items.length >= 3 || h.items.includes(id))) return false;
     if (it.once && h.hp >= h.maxHp) return false;
-    k.gold -= it.cost; it.fx(h.T, h); if (!it.once) h.items.push(id); setTop(); return true;
+    k.gold -= it.cost; it.fx(h.T, h); if (!it.once) { h.items.push(id); dress(h, h.items); auraFX(h, 'none'); } setTop(); return true;
   }
   function openShop() {
     const k = kingdom.blue, h = heroOf('blue'), el = $('recruit'); el.querySelector('h2').textContent = '🏪';
@@ -256,7 +277,7 @@ export function initGame(ctx) {
     el.classList.add('on');
   }
   function recruit(team, type) {
-    const k = kingdom[team], T = TYPES[type]; if (!k || k.gold < T.cost || k.cp <= 0) return null;
+    const k = kingdom[team], T = TYPES[type]; if (finalOn || !k || k.gold < T.cost || k.cp <= 0) return null;
     if (T.scout && birdsOf(team) >= BIRD_MAX) return null;
     if (locked(team, type)) return null;
     const spot = freeNear(...W.FORTS[team], type); if (!spot) return null;
@@ -264,19 +285,76 @@ export function initGame(ctx) {
     const u = makeUnit(type, team, ...spot); u.acted = true; u.moved = true; u.spent = true; u.vis.material.color?.setScalar(0.62);
     if (team !== 'blue') u.g.visible = seen(u.c, u.r) && !T.scout; setTop(); return u;
   }
+  function clockText() { if (finalOn) return '⚔️'; const left = Math.max(0, FINAL_AT - (gameStart ? performance.now() - gameStart : 0)) / 1000; return Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0'); }
   function setTop() {
     const k = kingdom.blue, who = state === 'ai' ? aiTeam : 'blue', st = (ic, v, tip) => `<span class="st" data-tip="${tip}">${ic} ${v}</span>`;
-    $('turninfo').innerHTML = `<span class="st" data-tip="Giliran sekarang: ${TEAM_SHORT[who] || 'Biru'}"><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${TEAM_CSS[who]}"></i></span>` + st('⏳', `${turn}/${MAX_TURN}`, 'Giliran. Setelah giliran 15, skor tertinggi menang.') + st('⚡', `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st('🪙', k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st('🏠', ownedBy('blue'), 'Desa yang kamu kuasai');
+    const tm = (t) => `<span class="tm ${t === who ? 'now' : ''} ${kingdom[t].out ? 'out' : ''}" style="color:${TEAM_CSS[t]}" data-tip="${TEAM_SHORT[t]}: ${ownedBy(t)} desa dikuasai">${ctx.flagURL ? `<img src="${ctx.flagURL[t]}" alt="">` : ''}${ownedBy(t)}</span>`;
+    $('scores').innerHTML = tm('blue') + tm('green') + `<span class="clk ${finalOn ? 'final' : ''}" data-tip="${finalOn ? 'Babak final: keraton runtuh, hero terakhir yang hidup menang' : 'Sisa waktu sampai babak final. Saat habis, semua keraton runtuh dan hero terakhir yang hidup menang.'}">${finalOn ? '🌅' : ''}${clockText()}</span>` + tm('red') + tm('purple');
+    const tr = $('turnrow'), end = $('btn-end');
+    if (!tr.querySelector('.who')) { tr.innerHTML = '<span class="who"></span>'; tr.appendChild(end); }
+    const w = tr.querySelector('.who'); w.style.setProperty('--tc', TEAM_CSS[who]); w.innerHTML = `🔁 ${turn}`; w.dataset.tip = `Giliran ke-${turn}: ${TEAM_SHORT[who] || 'Biru'}`;
+    end.style.display = state === 'player' ? '' : 'none';
+    end.classList.toggle('pulse', state === 'player' && k.cp <= 0);
+    drawRoster(); if (typeof sel === 'undefined' || !sel) unitCard(null);
+    $('mystats').innerHTML = st('⚡', `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st('🪙', k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st('🏠', ownedBy('blue'), 'Desa yang kamu kuasai');
   }
+  // ------------------------------------------------------------ roster (bottom-centre)
+  const rosterIdx = {};
+  function drawRoster() {
+    const el = $('roster'); const mine = units.filter((u) => !u.dead && u.team === 'blue' && !u.T.fort);
+    const groups = new Map(); for (const u of mine) { const k = u.type; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(u); }
+    el.innerHTML = [...groups].map(([k, arr]) => { const T = arr[0].T, im = T.sprite && SPR[T.sprite] ? `<img src="${SPR[T.sprite].src}" alt="">` : (T.icon || '•'); const done = arr.every((u) => u.acted); return `<button data-k="${k}" class="${done ? 'done' : ''}" data-tip="<b>${T.name}</b>${arr.length} unit, ${arr.filter((u) => !u.acted).length} siap">${im}<b>${arr.length}</b></button>`; }).join('');
+    el.querySelectorAll('button').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const arr = (groups.get(b.dataset.k) || []).slice().sort((a, b2) => (a.acted - b2.acted)); if (!arr.length) return; const i = (rosterIdx[b.dataset.k] = ((rosterIdx[b.dataset.k] ?? -1) + 1) % arr.length); const u = arr[i]; const to = tilePos(u.c, u.r); const off = camera.position.clone().sub(controls.target); flyTo({ pos: to.clone().add(off), target: to }, 0.45); if (state === 'player' && !u.acted) select(u); else unitCard(u); }));
+  }
+  // ------------------------------------------------------------ minimap (top-left)
+  const MM_COL = { W: '#2f7f9c', P: '#e6d29a', S: '#7fae5a', K: '#b9a56d', A: '#4f8442', H: '#8d9a6a', G: '#7c6e64', T: '#9cc26a', R: '#c9a979', B: '#a07a52', D: '#d8a25c', F: '#d8a25c' };
+  const mm = $('minimap'), mmx = mm.getContext('2d');
+  function drawMinimap() {
+    const Wd = mm.width, Hd = mm.height, sx = Wd / W.COLS, sy = Hd / W.ROWS;
+    mmx.fillStyle = '#1d4a5e'; mmx.fillRect(0, 0, Wd, Hd);
+    const fog = window.PW_fog;
+    for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
+      const i = r * W.COLS + c, ex = !fogOn || !fog || fog.explored[i] || fog.sight[i];
+      mmx.fillStyle = MM_COL[W.tileAt(c, r)] || '#7fae5a'; mmx.globalAlpha = ex ? 1 : 0.18; mmx.fillRect(c * sx, r * sy, sx + 0.5, sy + 0.5);
+      if (ex && fogOn && fog && !fog.sight[i]) { mmx.fillStyle = '#0c1220'; mmx.globalAlpha = 0.35; mmx.fillRect(c * sx, r * sy, sx + 0.5, sy + 0.5); }
+    }
+    mmx.globalAlpha = 1;
+    for (const v of villages) { mmx.fillStyle = v.owner ? TEAM_CSS[v.owner] : '#f3e3c0'; mmx.strokeStyle = '#2a1a08'; mmx.lineWidth = 1; mmx.fillRect(v.c * sx - 2.5, v.r * sy - 2.5, 5, 5); mmx.strokeRect(v.c * sx - 2.5, v.r * sy - 2.5, 5, 5); }
+    for (const t of W.TEAMS) { if (kingdom[t].out) continue; const [c, r] = W.FORTS[t]; mmx.fillStyle = TEAM_CSS[t]; mmx.strokeStyle = '#FFE7A0'; mmx.lineWidth = 1.5; mmx.fillRect(c * sx - 4.5, r * sy - 4.5, 9, 9); mmx.strokeRect(c * sx - 4.5, r * sy - 4.5, 9, 9); }
+    for (const u of units) {
+      if (u.dead || u.T.fort) continue;
+      if (u.team !== 'blue' && !(u.g && u.g.visible)) continue;
+      const x = (u.c + 0.5) * sx, y = (u.r + 0.5) * sy;
+      mmx.beginPath(); mmx.arc(x, y, u.T.lord ? 4 : u.T.hero ? 3.4 : 2.4, 0, 7);
+      mmx.fillStyle = u.team === 'neutral' ? (u.T.lord ? '#ffd34d' : '#ddd') : TEAM_CSS[u.team] || '#ddd'; mmx.fill();
+      mmx.lineWidth = u.T.hero || u.T.lord ? 1.5 : 1; mmx.strokeStyle = u.T.hero ? '#fff' : '#111'; mmx.stroke();
+    }
+    // camera view: project the 4 screen corners onto the ground plane
+    const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), pts = [];
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ray.setFromCamera({ x, y }, camera); const p = new THREE.Vector3(); if (ray.ray.intersectPlane(plane, p)) { const [x0, z0] = W.tileCenter(0, 0); pts.push([((p.x - x0) / W.TILE + 0.5) * sx, ((p.z - z0) / W.TILE + 0.5) * sy]); } }
+    if (pts.length === 4) { mmx.beginPath(); pts.forEach(([x, y], i) => (i ? mmx.lineTo(x, y) : mmx.moveTo(x, y))); mmx.closePath(); mmx.strokeStyle = 'rgba(255,255,255,.9)'; mmx.lineWidth = 1.5; mmx.stroke(); }
+  }
+  mm.addEventListener('pointerdown', (e) => {
+    e.stopPropagation(); const b = mm.getBoundingClientRect();
+    const c = ((e.clientX - b.left) / b.width) * W.COLS - 0.5, r = ((e.clientY - b.top) / b.height) * W.ROWS - 0.5;
+    const [x0, z0] = W.tileCenter(0, 0), to = new THREE.Vector3(x0 + c * W.TILE, 0, z0 + r * W.TILE);
+    const off = camera.position.clone().sub(controls.target); flyTo({ pos: to.clone().add(off), target: to }, 0.45);
+  });
+  let mmT = 0;
+  window.PW_minimap = drawMinimap;
+  // bottom-left: hero item slots + shop + recruit; selected unit's stats live in the ℹ️ long-press tip
   function unitCard(u) {
-    const el = $('unitcard'); if (!u) { el.classList.remove('on'); return; }
-    const t = W.tileAt(u.c, u.r); const [mn, mx] = rangeOf(u);
-    const spr = u.T.sprite ? `<img src="${SPR[u.T.sprite].src}" alt="">` : u.T.icon ? `<span style="font-size:40px">${u.T.icon}</span>` : '';
-    const td = terrainDef(u);
-    el.innerHTML = `${spr}<div><b style="border-left:4px solid ${TEAM_CSS[u.team]};padding-left:6px">${u.T.name}</b>
-      <div class="bar"><i style="width:${(100 * u.hp) / u.maxHp}%"></i></div>
-      ${hasMana(u) ? `<div class="bar mana"><i style="width:${(100 * (u.mana || 0)) / MANA_MAX}%"></i></div>` : ''}
-      <div class="stats"><span data-tip="HP">❤️ ${u.hp}/${u.maxHp}</span>${hasMana(u) ? `<span data-tip="Mana: +2 tiap giliran, +1 saat bertarung, +1 di desa atau keraton sendiri">💧 ${u.mana || 0}/${MANA_MAX}</span>` : ''}<span data-tip="Serangan">⚔️ ${u.T.atk}</span><span data-tip="Pertahanan">🛡️ ${u.T.def}</span><span data-tip="Jangkauan gerak">👣 ${u.T.move}</span><span data-tip="Jarak serang">🎯 ${mn === mx ? mn : mn + '–' + mx}</span>${u.items.map((i) => `<span data-tip="<b>${ITEMS[i].n}</b>${ITEMS[i].d}">${ITEMS[i].ic}</span>`).join('')}${td ? `<span data-tip="${TERRAIN[t].name}: pertahanan ${td > 0 ? '+' : ''}${Math.round(td * 100)}%">⛰️ ${td > 0 ? '+' : ''}${Math.round(td * 100)}%</span>` : ''}</div></div>`;
+    const el = $('unitcard'), h = heroOf('blue');
+    const slots = [0, 1, 2].map((i) => { const id = h && h.items[i]; return id ? `<span class="slot" data-tip="<b>${ITEMS[id].n}</b>${ITEMS[id].d}">${ITEMS[id].ic}</span>` : `<span class="slot empty" data-tip="Slot item kosong. Beli di toko.">＋</span>`; }).join('');
+    let info = '';
+    if (u) {
+      const t = W.tileAt(u.c, u.r), [mn, mx] = rangeOf(u), td = terrainDef(u);
+      const tip = `<b>${u.T.name}</b>❤️ ${u.hp}/${u.maxHp}${hasMana(u) ? ` · 💧 ${u.mana || 0}/${MANA_MAX}` : ''}<br>⚔️ ${u.T.atk} · 🛡️ ${u.T.def} · 👣 ${u.T.move} · 🎯 ${mn === mx ? mn : mn + '–' + mx}${td ? `<br>⛰️ ${TERRAIN[t].name} ${td > 0 ? '+' : ''}${Math.round(td * 100)}%` : ''}`;
+      info = `<button class="ib" id="uc-info" data-tip="${tip}" style="border-color:${TEAM_CSS[u.team] || '#E9C46A'}">ℹ️</button>`;
+    }
+    el.innerHTML = `${slots}<button class="ib" id="uc-shop" data-tip="Toko item (beli di mana saja, emas dari permainan)">🏪</button><button class="ib" id="uc-rec" data-tip="Rekrut pasukan di keraton" ${finalOn ? 'disabled' : ''}>🛡️</button>${info}`;
+    el.querySelector('#uc-shop').onclick = (e) => { e.stopPropagation(); if (state === 'player') openShop(); };
+    el.querySelector('#uc-rec').onclick = (e) => { e.stopPropagation(); if (state === 'player') openRecruit(); };
     el.classList.add('on');
   }
   const SK_ICON = { fire: '🔥', bolt: '⚡', wind: '🌀', water: '💧', none: '✴️' };
@@ -284,6 +362,7 @@ export function initGame(ctx) {
     const el = $('actions');
     if (!u || u.team !== 'blue' || u.acted || state !== 'player') { el.innerHTML = ''; el.classList.remove('on'); return; }
     const b = (id, label, sub, dis) => `<button data-a="${id}" class="${action === id ? 'sel' : ''}" ${dis ? 'disabled' : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    if (u.T.fort) { el.innerHTML = finalOn ? '' : `<button class="ab" data-tip="Rekrut di keraton" id="fort-rec">🛡️</button>`; el.classList.add('on'); const b0 = el.querySelector('#fort-rec'); if (b0) b0.onclick = (e) => { e.stopPropagation(); openRecruit(); }; return; }
     if (u.T.lord) { el.innerHTML = `<button data-a="ltarget" class="ab" data-tip="Sasaran Lord: ${u.lordTarget ? TEAM_SHORT[u.lordTarget].replace(' (AI)', '') : 'belum dipilih'}. Ketuk untuk ganti (1 aksi)." style="border-color:${TEAM_CSS[u.lordTarget] || '#fff'}!important" ${kingdom.blue.cp > 0 ? '' : 'disabled'}>🎯</button>`; el.classList.add('on'); el.querySelector('button').onclick = () => pickLordTarget(u, true); return; }
     if (!canAct(u)) { el.innerHTML = '<button class="ab" disabled data-tip="Aksi habis. Akhiri giliran.">⚡</button>'; el.classList.add('on'); return; }
     const v = villageAt(u.c, u.r); const capt = v && v.owner !== 'blue' && !u.T.scout && !u.T.sky && !(v.pending && v.pending.team === 'blue');
@@ -609,6 +688,7 @@ export function initGame(ctx) {
   function counterReason(def, att, skill) {
     if (def.hp <= 0) return null;
     if (skill?.noCounter) return 'Target tidak membalas: ' + skill.n;
+    if (def.T.fort && !guardsOf(def)) return 'Keraton tanpa penjaga tidak membalas';
     if (canHit(def, att)) return '';
     if (def.type === 'ketapel' && dist(def, att) === 1) return 'Ketapel tidak bisa membalas dari jarak 1';
     if (def.T.range[0] > 1 && dist(def, att) === 1) return `${def.T.name} tidak bisa membalas dari dekat`;
@@ -715,8 +795,32 @@ export function initGame(ctx) {
     for (const [k, c, r] of W.LORDS) { let [cc, rr] = [c, r]; if (unitAt(c, r)) { const f = freeNear(c, r, k); if (!f) continue; [cc, rr] = f; } makeUnit(k, 'neutral', cc, rr); }
     applyFogToUnits(); $('banner').textContent = 'Para Lord bangkit! Pukulan terakhir merebut Lord.'; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 3200);
   }
+  function eliminate(team, why) {
+    if (!kingdom[team] || kingdom[team].out) return; kingdom[team].out = true;
+    for (const u of units) if (!u.dead && u.team === team) { u.hp = 0; u.hpShown = 0; kill(u); }
+    for (const v of villages) if (v.owner === team) { v.owner = null; v.pending = null; v.guardDue = null; raiseFlag(v, null); }
+    if (!finalOn) collapseFort(team);
+    if (team === 'blue' || why) { $('banner').innerHTML = `<img src="${ctx.flagURL[team]}" style="height:28px;vertical-align:middle;border-radius:4px"> ✖`; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 2200); }
+  }
+  function collapseFort(team) {
+    const g = ctx.forts[team]; if (!g || g.userData.down) return; g.userData.down = true;
+    const [x, z] = W.tileCenter(...W.FORTS[team]); const p = new THREE.Vector3(x, groundY(...W.FORTS[team]) + 1, z);
+    shakeAmt = Math.max(shakeAmt, 1.2); for (let i = 0; i < 4; i++) setTimeout(() => { sparks(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, i * 0.5, (Math.random() - 0.5) * 2)), [0x8E8378, 0xB8ADA0, 0xD9533B, 0x6E6359], 30, 0.9, 5, 1.6); burst(p, 'H', 20); }, i * 180);
+    ringFX(p.clone().setY(p.y - 0.8), new THREE.Color(2.4, 1.6, 1.0), 5, 0.9);
+    const y0 = g.position.y; tween(1.6, (k) => { g.position.y = y0 - k * k * 4.2; g.rotation.z = Math.sin(k * 20) * 0.03 * (1 - k); if (k >= 1) g.visible = false; });
+  }
+  async function startFinal() {
+    finalOn = true; setTop();
+    $('banner').innerHTML = '🌅 ⚔️ 👑'; $('banner').classList.add('on'); setTimeout(() => $('banner').classList.remove('on'), 3000);
+    tween(4, (k) => ctx.setDusk(k * k * (3 - 2 * k)));
+    for (const t of W.TEAMS) { collapseFort(t); const f = units.find((u) => !u.dead && u.team === t && u.T.fort); if (f) { f.hp = 0; kill(f); } }
+    for (const t of W.TEAMS) if (!kingdom[t].out && !units.some((u) => !u.dead && u.team === t && u.T.hero)) eliminate(t, true);
+    $('btn-recruit').disabled = true; checkEnd();
+  }
   function kill(u) {
     u.dead = true;
+    if (u.T.fort && !finalOn) { setTimeout(() => eliminate(u.team, true), 300); }
+    if (finalOn && u.T.hero) setTimeout(() => eliminate(u.team, true), 900);
     const g = u.g; if (u.acts && u.cur !== u.acts.Death) play(u, 'Death', true);
     tween(u.acts ? 1.8 : 0.8, (k) => { if (u.acts) k = Math.max(0, k * 1.8 - 0.8); g.traverse((o) => { if (o.material) { o.material.transparent = true; o.material.opacity = 1 - k; } }); if (k >= 1) scene.remove(g); });
   }
@@ -746,7 +850,7 @@ export function initGame(ctx) {
       if (v.pending && v.pending.team === team) { const h = units.find((q) => q.id === v.pending.id); if (h && !h.dead && h.c === v.c && h.r === v.r) setOwner(v, team); else v.pending = null; }
       if (v.guardDue === team) { v.guardDue = null; if (!unitAt(v.c, v.r)) { const g = makeUnit('jagabaya', team, v.c, v.r); if (team !== 'blue') g.g.visible = seen(v.c, v.r); } }
     }
-    if (k) { k.cp = CP_MAX; k.gold += FORT_TAX + TAX * ownedBy(team); }
+    if (k) { k.cp = CP_MAX; if (!finalOn) k.gold += FORT_TAX + TAX * ownedBy(team); }
     for (const u of units) if (u.team === team && !u.dead) { u.spent = false; if (u.radarCd) u.radarCd--; const v = villageAt(u.c, u.r); const home = (v && v.owner === team) || (W.FORTS[team] && W.FORTS[team][0] === u.c && W.FORTS[team][1] === u.r); gainMana(u, 2 + (home ? 1 : 0) + (u.T.manaRegen || 0)); }
     for (const u of units) if (u.team === team && !u.dead && u.T.aura) healAround(u, u.T.aura, 2);
     for (const u of units) if (u.team === team && !u.dead) {
@@ -767,19 +871,19 @@ export function initGame(ctx) {
   }
   async function aiRound() {
     const playerView = { pos: camera.position.clone(), target: controls.target.clone() };
-    for (const t of ['red', 'green', 'purple']) { if (state === 'over') return; if (alive(t)) await aiTurn(t); }
+    for (const t of ['red', 'green', 'purple']) { if (state === 'over') return; if (alive(t) && !kingdom[t].out) await aiTurn(t); }
     if (state === 'over') return;
     await flyTo(playerView, 0.9);
     turn++;
-    if (turn > MAX_TURN) { finalScore(); return; }
     if (turn === LORD_TURN) spawnLords();
+    if (!finalOn && gameStart && performance.now() - gameStart >= FINAL_AT) await startFinal();
     state = 'player'; startSide('blue'); setTop(); checkEnd();
   }
   async function aiTurn(team, lordsOnly = false) {
     aiTeam = team; state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); if (!lordsOnly) startSide(team);
     const k = kingdom[team];
     const isFoe = (x) => !x.dead && x.team !== team && (x.team !== 'neutral' || x.T.guard || x.T.lord) && (!x.T.scout || (x.revealed || 0) >= turn);
-    const mine = units.filter((u) => u.team === team && !u.dead && (!lordsOnly || u.T.lord));
+    const mine = units.filter((u) => u.team === team && !u.dead && !u.T.fort && (!lordsOnly || u.T.lord));
     if (!lordsOnly) for (const u of mine) if (u.T.radar && !u.radarCd && k.cp > 2) radar(u);
     const plans = [];
     for (const u of mine) {
@@ -861,7 +965,9 @@ export function initGame(ctx) {
         makeUnit(ut, team, ...fix(ut, tc + (tc > W.MID ? -dc : dc), tr + (tr < W.FOLD_R ? -dr : dr)));
       }
     }
+    for (const t of W.TEAMS) makeUnit('keraton', t, ...W.FORTS[t]);
     for (const v of villages) if (!unitAt(v.c, v.r)) makeUnit('preman', 'neutral', v.c, v.r);
+    gameStart = performance.now();
     applyFogToUnits();
     state = 'player'; setTop(); $('hud').classList.add('on');
   }
@@ -882,7 +988,7 @@ export function initGame(ctx) {
     await attack(a, d, skillIdx == null ? null : a.T.skills[skillIdx], false);
   };
   window.PW_freeze = () => { window.PW_frozen = true; };
-  window.PW_units = units; window.PW_villages = villages;
+  window.PW_units = units; window.PW_villages = villages; window.PW_kingdom = kingdom; window.PW_buy = buyItem;
   window.PW_path = (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); select(u); const t = moveSet.reduce((b, q) => (Math.abs(q[0] - u.c) + Math.abs(q[1] - u.r) > Math.abs(b[0] - u.c) + Math.abs(b[1] - u.r) ? q : b), moveSet[0]); showPath(u, ...t); const [x, z] = W.tileCenter(u.c, u.r); controls.target.set(x, 0, z); camera.position.set(x + 4, 34, z + 30); controls.update(); return t; };
   window.PW_walk = async (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); const t = window.PW_path(type); clearPath(); await walk(u, ...t); };
   window.PW_select = (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); select(u); };
@@ -897,6 +1003,8 @@ export function initGame(ctx) {
       if (k >= 1) { tweens.splice(i, 1); tw.res(); }
     }
     if (slowT > 0) { slowT -= dt; if (slowT <= 0) slowmo = 1; }
+    mmT += 1; if (mmT % 8 === 0) drawMinimap();
+    if (gameStart && state !== 'over') { const ct = clockText(); if (ct !== lastClock) { lastClock = ct; setTop(); } }
     for (const p of parts) if (p.life > 0) { p.life -= dt * slowmo; p.v.y -= 18 * dt; p.m.position.addScaledVector(p.v, dt); p.m.material.opacity = Math.min(1, p.life * 2); if (p.life <= 0) p.m.visible = false; }
     for (const u of units) {
       if (u.dead) continue;
@@ -904,6 +1012,7 @@ export function initGame(ctx) {
       if (!u.T.model) { u.vis.position.y = fly + (battleOn ? u.vis.position.y * 0 : 0); camDir.subVectors(camera.position, u.g.position); u.vis.rotation.y = Math.atan2(camDir.x, camDir.z); }
       else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
       if (u.mixer) { u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }
+      if (u.aura) { u.aura.rotation.y += dt * 0.8; u.aura.material.opacity = 0.55 + Math.sin(t * 3 + u.bob) * 0.25; if (Math.random() < dt * 2.5 && u.g.visible) sparks(u.g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.3, (Math.random() - 0.5) * 1.2)), [u.aura.material.color.getHex()], 1, 0.35, 0.3, 0.45); }
       u.hpBar.visible = true; u.hpBar.position.y = u.h + 0.4 + fly;
     }
     { const d = ctx.teamTex.image.data; d.fill(0); for (const u of units) if (!u.dead && u.g.visible !== false) { const i = (u.r * W.COLS + u.c) * 4; d[i] = 40 * { blue: 1, red: 2, green: 3, purple: 4, neutral: 5 }[u.team]; d[i + 3] = u.acted ? 150 : 255; } ctx.teamTex.needsUpdate = true; }

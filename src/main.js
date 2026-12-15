@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { rng } from './noise.js';
 import * as W from './world.js';
+import { getTheme } from './themes.js';
 import * as P from './props.js';
 import { initGame } from './game.js';
 
@@ -565,12 +566,74 @@ for (const m of candiList) for (const s of [-1, 1]) {
   const fl = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 5), new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff7a1a, emissiveIntensity: 6 }));
   pole.position.set(x, y + 0.7, z); fl.position.set(x, y + 1.6, z); scene.add(pole, fl); torches.push(fl);
 }
-// forts
+// ---- team banners: original emblems (ombak, surya, padi, naga) on the team colour
+const TEAM_HEX = { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 };
+const EMBLEM = { blue: 'ombak', red: 'surya', green: 'padi', purple: 'naga' };
+function drawEmblem(g, kind, w, h) {
+  g.strokeStyle = g.fillStyle = '#FFF4D6'; g.lineWidth = h * 0.07; g.lineCap = g.lineJoin = 'round';
+  const cx = w * 0.45, cy = h * 0.5, R0 = h * 0.26;
+  if (kind === 'surya') { g.beginPath(); g.arc(cx, cy, R0 * 0.55, 0, 7); g.fill(); for (let i = 0; i < 8; i++) { const a = (i * Math.PI) / 4; g.beginPath(); g.moveTo(cx + Math.cos(a) * R0 * 0.75, cy + Math.sin(a) * R0 * 0.75); g.lineTo(cx + Math.cos(a) * R0 * 1.25, cy + Math.sin(a) * R0 * 1.25); g.stroke(); } }
+  if (kind === 'ombak') for (let k = 0; k < 3; k++) { g.beginPath(); for (let i = 0; i <= 24; i++) { const x = w * 0.14 + (i / 24) * w * 0.62, y = cy - R0 * 0.8 + k * R0 * 0.8 + Math.sin(i / 24 * Math.PI * 3) * R0 * 0.25; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+  if (kind === 'padi') { g.beginPath(); g.moveTo(cx, cy + R0 * 1.3); g.quadraticCurveTo(cx + R0 * 0.2, cy, cx + R0 * 0.7, cy - R0 * 1.1); g.stroke(); for (let i = 0; i < 5; i++) { const t = i / 5; const x = cx + R0 * 0.1 + t * R0 * 0.6, y = cy + R0 * 0.3 - t * R0 * 1.3; g.beginPath(); g.ellipse(x - R0 * 0.28, y, R0 * 0.2, R0 * 0.11, -0.6, 0, 7); g.fill(); g.beginPath(); g.ellipse(x + R0 * 0.2, y + R0 * 0.1, R0 * 0.2, R0 * 0.11, 0.6, 0, 7); g.fill(); } }
+  if (kind === 'naga') { g.beginPath(); for (let i = 0; i <= 30; i++) { const t = i / 30, x = w * 0.16 + t * w * 0.56, y = cy + Math.sin(t * Math.PI * 2) * R0 * 0.7; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); g.beginPath(); g.arc(w * 0.74, cy, R0 * 0.28, 0, 7); g.fill(); g.beginPath(); g.moveTo(w * 0.78, cy - R0 * 0.2); g.lineTo(w * 0.86, cy - R0 * 0.6); g.lineTo(w * 0.8, cy - R0 * 0.05); g.fill(); }
+}
+const flagTex = {}, flagURL = {};
+for (const team of W.TEAMS) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 84; const g = cv.getContext('2d');
+  g.fillStyle = '#' + TEAM_HEX[team].toString(16).padStart(6, '0'); g.fillRect(0, 0, 128, 84);
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, 72, 128, 12); g.fillStyle = 'rgba(255,230,160,.9)'; for (let i = 0; i < 8; i++) g.fillRect(i * 16 + 4, 76, 8, 6); // tumpal border
+  drawEmblem(g, EMBLEM[team], 128, 72);
+  flagTex[team] = new THREE.CanvasTexture(cv); flagTex[team].colorSpace = THREE.SRGBColorSpace; flagURL[team] = cv.toDataURL();
+}
+// waving banner: a plane whose vertices ripple in the vertex shader (one material per team, cheap)
+const flagMats = {};
+for (const team of W.TEAMS) {
+  const m = new THREE.MeshStandardMaterial({ map: flagTex[team], side: THREE.DoubleSide, roughness: 0.85 });
+  m.onBeforeCompile = (sh) => { sh.uniforms.uT = flagT; sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat fw = uv.x; transformed.z += sin(uv.x * 6.0 - uT * 4.0 + position.y) * 0.12 * fw; transformed.y -= fw * fw * 0.08;'); };
+  flagMats[team] = m;
+}
+const flagT = { value: 0 };
+function makeBanner(team, h = 2.4, w = 1.1) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, h, 6), new THREE.MeshStandardMaterial({ color: 0x5a3e28 })); pole.position.y = h / 2; g.add(pole);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 6), new THREE.MeshStandardMaterial({ color: 0xE9C46A, metalness: 0.4, roughness: 0.4 })); tip.position.y = h + 0.1; g.add(tip);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.66, 10, 3).translate(w / 2, 0, 0), flagMats[team]); cloth.position.y = h - w * 0.36; cloth.castShadow = true; g.add(cloth); g.userData.cloth = cloth;
+  return g;
+}
+// ---- keraton compounds: the fort plus a ring of houses, lumbung, banners and trees on the tile corners around it
+const forts = {};
+const fortHouses = [[], []], fortLumbung = [], fortTrees = [];
 for (const team of W.TEAMS) {
   const [c, r] = W.FORTS[team]; const [x, z] = W.tileCenter(c, r);
-  const m = new THREE.Mesh(P.fortGeo({ blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 }[team]), propMat);
+  const grp = new THREE.Group(); scene.add(grp);
+  const m = new THREE.Mesh(P.fortGeo(TEAM_HEX[team]), propMat);
   m.scale.setScalar(0.86); m.position.set(x, W.heightAt(x, z) - 0.05, z); m.rotation.y = c < W.MID ? Math.PI / 2 : -Math.PI / 2;
-  m.castShadow = m.receiveShadow = true; scene.add(m);
+  m.castShadow = m.receiveShadow = true; grp.add(m);
+  for (const [ox, oz] of [[-1.25, -1.25], [1.25, -1.25], [1.25, 1.25], [-1.25, 1.25]]) { const b = makeBanner(team, 3.2, 1.0); b.position.set(x + ox, W.heightAt(x + ox, z + oz), z + oz); b.rotation.y = Math.atan2(ox, oz) + Math.PI / 2; grp.add(b); }
+  forts[team] = grp;
+  for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+    if (!dc && !dr) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAKTHRD'.includes(t)) continue;
+    const [nx, nz] = W.tileCenter(c + dc, r + dr); const ring = Math.max(Math.abs(dc), Math.abs(dr));
+    const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 0.95, cz = nz + uz * 0.95; // outer corner keeps the centre free
+    if (t === 'R' || t === 'D') continue;
+    const k = (c + dc + r + dr) & 1;
+    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.46 }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.6 }); }
+    else if (R() < 0.55) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.42 });
+    else fortTrees.push({ x: cx, y: W.heightAt(cx, cz) - 0.08, z: cz, ry: R() * 6, s: 0.75 + R() * 0.3 });
+  }
+}
+instanced(P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung);
+instanced(P.pineGeo([0x467F45, 0x4F8A4A, 0x58944F]), fortTrees, propMat, true);
+// dusk for the final round: lower, redder sun and a violet sky, blended from the current light
+const duskFrom = {}, DUSK = { elev: 8, sun: new THREE.Color(0xff7a3c), sunI: 3.1, hemi: new THREE.Color(0xc7a6d8), hemiI: 0.5, fog: new THREE.Color(0xd98a78), sky: new THREE.Color(0xe39a86), exp: 0.9, turb: 9, ray: 3.2 };
+function setDusk(k) {
+  if (!duskFrom.sun) Object.assign(duskFrom, { elev: 90 - THREE.MathUtils.radToDeg(new THREE.Spherical().setFromVector3(sunDir).phi), az: new THREE.Spherical().setFromVector3(sunDir).theta, sun: sun.color.clone(), sunI: sun.intensity, hemi: hemi.color.clone(), hemiI: hemi.intensity, fog: scene.fog.color.clone(), exp: renderer.toneMappingExposure, turb: su.turbidity.value, ray: su.rayleigh.value, sky: water ? water.material.uniforms.uSky.value.clone() : new THREE.Color() });
+  const f = duskFrom, L = THREE.MathUtils.lerp;
+  sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - L(f.elev, DUSK.elev, k)), f.az); su.sunPosition.value.copy(sunDir);
+  sun.position.copy(sunDir).multiplyScalar(360).add(HOME); sun.color.copy(f.sun).lerp(DUSK.sun, k); sun.intensity = L(f.sunI, DUSK.sunI, k);
+  hemi.color.copy(f.hemi).lerp(DUSK.hemi, k); hemi.intensity = L(f.hemiI, DUSK.hemiI, k); scene.fog.color.copy(f.fog).lerp(DUSK.fog, k);
+  renderer.toneMappingExposure = L(f.exp, DUSK.exp, k); su.turbidity.value = L(f.turb, DUSK.turb, k); su.rayleigh.value = L(f.ray, DUSK.ray, k);
+  if (water) { const u = water.material.uniforms; u.uSunDir.value.copy(sunDir); u.uSunCol.value.copy(sun.color); u.uSky.value.copy(f.sky).lerp(DUSK.sky, k); }
 }
 // bridges
 for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'B') {
@@ -648,6 +711,8 @@ addEventListener('resize', () => {
 
 // ---------------------------------------------------------------- UI basics
 const $ = (id) => document.getElementById(id);
+$('btn-menu').onclick = (e) => { e.stopPropagation(); $('menu').classList.toggle('on'); };
+$('menu').appendChild($('btn-anim'));
 $('btn-grid').onclick = (e) => { gridU.uGridOn.value = gridU.uGridOn.value ? 0 : 1; e.currentTarget.classList.toggle('off', !gridU.uGridOn.value); };
 $('btn-home').onclick = () => game.flyTo(homeView());
 $('btn-q').onclick = (e) => { quality = quality === 2 ? 1 : 2; applyQuality(); e.currentTarget.textContent = quality === 2 ? 'HD' : 'SD'; };
@@ -686,7 +751,13 @@ applyQuality(); frameDefault();
 if (params.get('cam')) { const [x, y, z, tx, ty, tz] = params.get('cam').split(',').map(Number); controls.target.set(tx, ty, tz); camera.position.set(x, y, z); controls.update(); }
 
 if (params.get('noterrain')) terrain.visible = false;
-const ctx = { THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, fogTex, gridU, W, R, params, homeView, smokeTex, isMobile };
+const ctx = { forts, flagTex, flagURL, flagMats, makeBanner, setDusk, TEAM_HEX, THREE, scene, camera, controls, renderer, terrain, water, tileTex, teamTex, fogTex, gridU, W, R, params, homeView, smokeTex, isMobile };
+// map theme hook (layout and rules stay fixed)
+const theme = getTheme(params);
+if (theme.grade) renderer.domElement.style.filter = theme.grade;
+if (theme.light) theme.light({ sun, hemi, scene, renderer });
+if (theme.decorate) theme.decorate(ctx);
+ctx.theme = theme;
 const game = initGame(ctx);
 PW.game = game; PW.camera = camera; PW.controls = controls; PW.THREE = THREE; PW.scene = scene;
 
@@ -706,7 +777,7 @@ function updateOcclusion() {
 const clock = new THREE.Clock();
 let fpsAcc = 0, fpsN = 0, fpsChecked = false;
 function loop() {
-  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime; flagT.value = t;
   gridU.uTime.value = t;
   for (const s of smoke) {
     s.userData.t = (s.userData.t + dt * 0.045) % 1; const k = s.userData.t;

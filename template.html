@@ -101,6 +101,79 @@
   #rotate small{display:block;margin-top:8px;color:var(--ink2);font-weight:700;font-size:14px}
   @media (max-height:430px){#unitcard{top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:max(10px,env(safe-area-inset-left));max-width:min(250px,34vw);padding:5px 8px;gap:6px;border-radius:10px}#unitcard img{height:34px;max-width:40px}#unitcard b{font-size:12px}#unitcard small{display:none}#unitcard p{font-size:10px;margin:1px 0 0}#unitcard .bar,#unitcard [class*=hp]{height:4px}#actions{max-width:calc(100vw - 300px);gap:5px}#actions button{min-height:36px;padding:3px 8px!important;font-size:12px}#actions button small{font-size:10px}#btn-anim,#btn-end{height:40px!important;font-size:13px}#turnbox{padding:4px 8px;font-size:12px}.tools button{height:34px;font-size:12px}}
   @media (orientation:portrait) and (max-width:900px){#rotate{display:grid}}
+  /* ---------- HUD v2: MOBA-style layout (original Javanese-matte styling) ---------- */
+  .plate{display:none}
+  #turnbox{padding:4px 12px!important;border-radius:20px!important;border:0!important;background:linear-gradient(90deg,rgba(14,20,32,.86),rgba(14,20,32,.55))!important;box-shadow:inset 0 -2px 0 rgba(233,196,106,.65)!important;font:800 13px system-ui!important}
+  #turninfo .st{margin-right:12px}
+  #turninfo img.flag{height:18px;border-radius:3px;vertical-align:-4px;box-shadow:0 0 0 1.5px #E9C46A}
+  #xclock{position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);padding:4px 18px 5px;border-radius:0 0 16px 16px;background:linear-gradient(#2a2016,#17110b);border:2px solid #E9C46A;border-top:0;font:900 18px "Lilita One",system-ui;color:#FFE7A0;letter-spacing:1px;z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+  #xclock.final{color:#FF9A5A;border-color:#FF9A5A}
+  #btn-menu{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;border:2px solid #E9C46A;background:radial-gradient(circle at 50% 35%,#3a2f22,#17110b);font-size:20px;color:#FFE7A0;z-index:6;box-shadow:0 3px 10px rgba(0,0,0,.5)}
+  .tools#menu{display:none;top:calc(max(10px,env(safe-area-inset-top)) + 52px)!important;right:max(14px,env(safe-area-inset-right))!important;flex-direction:column;gap:8px;padding:10px;border-radius:16px;background:rgba(14,20,32,.92);border:2px solid #E9C46A;max-width:none!important;z-index:6}
+  .tools#menu.on{display:flex}
+  .tools#menu button{width:52px;height:52px;border-radius:50%!important;font-size:20px!important;padding:0!important}
+  /* round ornate buttons */
+  .orn{border-radius:50%!important;border:3px solid #E9C46A!important;box-shadow:0 0 0 2px #4a3410,inset 0 0 14px rgba(255,220,150,.28),0 5px 12px rgba(0,0,0,.5)!important;padding:0!important;display:grid!important;place-items:center}
+  #leftdock{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 96px);display:flex;gap:10px;z-index:3}
+  #leftdock button{width:50px;height:50px!important;min-width:0!important;font-size:22px!important;background:radial-gradient(circle at 50% 35%,#3c4a63,#1a2234)!important}
+  /* unit panel: round portrait + bars, no name */
+  #unitcard{padding:6px 14px 6px 6px!important;border-radius:44px 16px 16px 44px!important;border:2px solid #E9C46A!important;background:linear-gradient(90deg,rgba(20,26,38,.95),rgba(20,26,38,.75))!important;gap:10px!important;min-width:240px}
+  #unitcard .pt{width:76px;height:76px;border-radius:50%;flex:none;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 50% 30%,#4b5d7c,#1a2234);border:3px solid var(--tc,#E9C46A);box-shadow:0 0 0 2px #4a3410}
+  #unitcard .pt img{height:70px!important;max-width:70px!important;margin-top:10px}
+  #unitcard .bar{height:9px!important;border-radius:5px;width:160px}
+  #unitcard .stats{font:800 12px system-ui!important;gap:2px 8px!important}
+  /* skill arc in the bottom-right corner */
+  #rightbar{width:300px;height:250px;display:block!important}
+  #actions{position:absolute;inset:0;display:none!important;max-width:none!important}#actions.on{display:block!important}
+  #actions .sk-row{position:absolute;inset:0;margin:0}
+  #actions .skb{position:absolute!important}
+  #actions .skb.atk{right:0;bottom:0;width:92px!important;height:92px!important;background:radial-gradient(circle at 50% 35%,#c75a3c,#6e2413)!important}
+  #actions .skb.atk i{font-size:34px}
+  #actions .skb:not(.atk):not(.ult){right:104px;bottom:4px;width:64px!important;height:64px!important}
+  #actions .skb.ult{right:84px;bottom:94px;width:74px!important;height:74px!important}
+  #actions .skb{border:3px solid #E9C46A!important;box-shadow:0 0 0 2px #4a3410,inset 0 0 16px rgba(255,220,150,.3),0 6px 14px rgba(0,0,0,.55)!important}
+  #actions .skb:not(:disabled)::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid rgba(255,214,120,.55);animation:skglow 1.8s ease-in-out infinite;pointer-events:none}
+  @keyframes skglow{50%{inset:-9px;opacity:.25}}
+  #actions .ab{position:absolute!important;width:46px!important;height:46px!important;border-radius:50%!important;font-size:20px!important;border:2px solid #E9C46A!important;background:radial-gradient(circle at 50% 35%,#3c4a63,#1a2234)!important}
+  #actions .ab:nth-child(1){right:180px;bottom:0}#actions .ab:nth-child(2){right:176px;bottom:56px}#actions .ab:nth-child(3){right:150px;bottom:106px}
+  #btn-end{position:absolute!important;right:4px;bottom:112px;width:66px;height:66px!important;min-width:0!important;border-radius:50%!important;padding:0!important;font-size:26px!important;border:3px solid #FFE7A0!important;background:radial-gradient(circle at 50% 35%,#F7C85A,#B97A0E)!important;box-shadow:0 0 0 2px #6b4a12,0 6px 14px rgba(0,0,0,.5)!important}
+  #rightbar #btn-shop,#rightbar #btn-recruit,#rightbar #btn-anim{display:none}
+  #turnbox{display:none!important}
+  #topc{position:fixed;left:50%;top:max(6px,env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;z-index:4;pointer-events:none}
+  #topc>*{pointer-events:auto}
+  #scores{display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:0 0 18px 18px;background:linear-gradient(#251c13f2,#120d08e6);border:2px solid #E9C46A;border-top:0;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+  #scores .tm{display:flex;align-items:center;gap:3px;font:900 15px system-ui;color:#fff;padding:2px 4px;border-radius:8px;transition:transform .2s}
+  #scores .tm img{height:20px;border-radius:3px;box-shadow:0 0 0 1.5px rgba(255,255,255,.5)}
+  #scores .tm.now{transform:scale(1.2);box-shadow:0 0 10px currentColor;background:rgba(255,255,255,.08)}
+  #scores .tm.out{opacity:.3;filter:grayscale(1)}
+  #scores .clk{min-width:64px;text-align:center;font:900 19px "Lilita One",system-ui;color:#FFE7A0;letter-spacing:1px;margin:0 4px}
+  #scores .clk.final{color:#FF9A5A}
+  #turnrow{display:flex;align-items:center;gap:6px}
+  #turnrow .who{font:800 12px system-ui;color:#fff;padding:3px 10px;border-radius:12px;background:rgba(14,20,32,.8);border:1.5px solid var(--tc)}
+  #btn-end{position:static!important;width:auto!important;height:32px!important;padding:0 14px!important;border-radius:16px!important;font-size:16px!important}
+  #btn-end.pulse{animation:endp 1s ease-in-out infinite}
+  @keyframes endp{50%{box-shadow:0 0 0 2px #6b4a12,0 0 18px 6px rgba(255,200,80,.8)}}
+  #mmwrap{position:fixed;left:max(10px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top));z-index:4;display:flex;flex-direction:column;gap:5px}
+  #minimap{width:164px;height:124px;border-radius:10px;border:2px solid #E9C46A;box-shadow:0 0 0 2px #4a3410,0 4px 12px rgba(0,0,0,.5);background:#1d4a5e;touch-action:none}
+  #mystats{display:flex;gap:4px;flex-wrap:wrap;max-width:168px}
+  #mystats .st{font:800 12px system-ui;color:#fff;padding:2px 8px;border-radius:10px;background:rgba(14,20,32,.82);border:1px solid rgba(233,196,106,.6)}
+  #actions:empty{display:none!important}
+  #minimap{position:static!important;inset:auto!important}
+  #unitcard{display:flex!important;align-items:center;gap:6px!important;min-width:0!important;padding:6px 10px!important;border-radius:28px!important;top:auto!important;bottom:max(10px,env(safe-area-inset-bottom))!important;left:max(10px,env(safe-area-inset-left))!important;max-width:none!important}
+  #unitcard .slot{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;font-size:24px;background:radial-gradient(circle at 50% 35%,#3c4a63,#1a2234);border:2px solid #E9C46A;box-shadow:inset 0 0 10px rgba(255,220,150,.25)}
+  #unitcard .slot.empty{color:#E9C46A88;font-size:18px;border-style:dashed}
+  #unitcard .ib{width:46px;height:46px;border-radius:50%;border:2px solid #E9C46A;background:radial-gradient(circle at 50% 35%,#5a4426,#21170c);font-size:22px;padding:0;display:grid;place-items:center}
+  #unitcard .ib:disabled{opacity:.35}
+  #roster button{overflow:visible!important}#roster button img{clip-path:circle(19px at 50% 13px)}
+  #roster{position:fixed;left:50%;bottom:max(8px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:6px;z-index:3;max-width:calc(100vw - 640px);overflow-x:auto;padding:4px 8px;border-radius:24px;background:rgba(14,20,32,.6)}
+  #roster:empty{display:none}
+  #roster button{position:relative;flex:none;width:42px;height:42px;border-radius:50%;border:2px solid #E9C46A;background:radial-gradient(circle at 50% 30%,#4b5d7c,#1a2234);padding:0;overflow:hidden;display:grid;place-items:center;font-size:20px}
+  #roster button img{height:40px;margin-top:8px}
+  #roster button b{position:absolute;right:-1px;bottom:-1px;min-width:17px;height:17px;border-radius:9px;background:#E9C46A;color:#1a1208;font:900 11px/17px system-ui;text-align:center}
+  #roster button.done{opacity:.4;filter:grayscale(.7)}
+  @media (max-width:820px){#roster{max-width:calc(100vw - 520px)}}
+  @media (max-height:430px){#minimap{width:132px;height:100px}#mystats{max-width:136px}#scores .clk{font-size:16px}#scores .tm{font-size:13px}#scores .tm img{height:16px}#btn-end{height:28px!important}}
+  @media (max-height:430px){#rightbar{transform:scale(.82);transform-origin:right bottom}#unitcard{transform:scale(.85);transform-origin:left bottom}#leftdock{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 80px)}}
 </style>
 </head>
 <body>
@@ -111,17 +184,22 @@
 <div id="loading">Membangun pulau…</div>
 <div class="plate"><h1>TAHTA NUSA</h1><p>Island Kingdoms · 4 pemain</p></div>
 <div id="tileinfo"></div>
-<div class="tools">
+<button id="btn-menu" data-tip="Menu">☰</button>
+<div class="tools" id="menu">
   <button id="btn-grid" data-tip="Garis petak: tampilkan atau sembunyikan">▦</button>
   <button id="btn-q" data-tip="Kualitas grafis: HD atau Hemat baterai">HD</button>
   <button id="btn-home" data-tip="Kembalikan kamera ke pandangan pulau">⌖</button>
 </div>
 <div id="hud">
   <div id="turnbox"><span id="turninfo"></span></div>
+  <div id="topc"><div id="scores"></div><div id="turnrow"></div></div>
+  <div id="roster"></div>
+  <div id="mmwrap"><canvas id="minimap" width="164" height="124"></canvas><div id="mystats"></div></div>
+  <div id="leftdock"></div>
   <div id="unitcard"></div>
   <div id="rightbar">
     <div id="actions"></div>
-    <div style="display:flex;gap:8px"><button id="btn-shop" class="ic" data-tip="Toko item: beli perlengkapan untuk hero dengan emas hasil permainan (tidak memakai aksi)">🏪</button><button id="btn-recruit" class="ic" data-tip="Rekrut: beli unit baru di keratonmu (1 aksi)">🛡️</button><button id="btn-anim" class="ic" data-tip="Animasi tarung: lengkap">🎬</button><button id="btn-end" class="ic" data-tip="Akhiri giliran">⏭</button></div>
+    <div id="dock" style="display:contents"><button id="btn-shop" class="ic" data-tip="Toko item: beli perlengkapan untuk hero dengan emas hasil permainan (tidak memakai aksi)">🏪</button><button id="btn-recruit" class="ic" data-tip="Rekrut: beli unit baru di keratonmu (1 aksi)">🛡️</button><button id="btn-anim" class="ic" data-tip="Animasi tarung: lengkap">🎬</button><button id="btn-end" class="ic" data-tip="Akhiri giliran">⏭</button></div>
   </div>
 </div>
 <div id="battle"><div class="side" id="b-left"></div><div class="side" id="b-right"></div><div class="skip">Ketuk untuk lewati</div></div>

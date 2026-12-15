@@ -25,6 +25,8 @@ export const TYPES = {
   arca: { name: 'Arca Watu', hp: 72, atk: 12, def: 8, move: 2, range: [1, 3], cost: 250, adv: [], icon: '🗿', model: 'golem', mscale: 0.4, mh: 1.9, antiAir: true, unlock: 8, max: 1,
     note: 'Penangkal Naga Basuki: lemparan batunya memberi damage 2× ke unit terbang tinggi, tapi hanya 70% ke unit darat.',
     skills: [{ n: 'Lempar Watu', cd: 2, bonus: 4, anim: 'proj' }, { n: 'Watu Gunung', cd: 3, bonus: 6, anim: 'rain', area: 4 }] },
+  keraton: { name: 'Keraton', hp: 140, atk: 6, def: 6, move: 0, range: [1, 2], adv: [], icon: '🏯', fort: true, guard: true,
+    note: 'Membalas serangan hanya kalau ada unitmu berjaga di sebelahnya (+4 serangan per penjaga, maks 3). Kalau runtuh, pemiliknya tersingkir.', skills: [] },
   elang: { name: 'Elang Jawa', hp: 16, atk: 7, def: 1, move: 5, range: [1, 1], cost: 100, adv: [], sprite: 'elang', fly: true, scout: true, sight: 8, radar: 8, radarCd: 3,
     note: 'Pengintai udara: hanya bisa melawan sesama burung. Burung lawan baru terlihat lewat Scan Radar. Maks 3.',
     skills: [{ n: 'Cakar Elang', cd: 2, bonus: 4, anim: 'lunge' }, { n: 'Patuk Kilat', cd: 3, bonus: 6, anim: 'lunge', noCounter: true }] },
