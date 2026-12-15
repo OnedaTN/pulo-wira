@@ -81,7 +81,9 @@ const SEA_ARMS = [
 const SANDBARS = [ // [ax, az, bx, bz] in mirrored x (mx), shallow walkable sand
   [62, 24, 80, 34], [30, 50, 34, 60],
 ];
+export const FLAT = true; // lowland island like the classic tile maps: no volcano, mesa or terraces
 export function rawHeight(xw, zw) {
+  const xw0 = xw, zw0 = zw;
   zw = fz(zw);
   const x = ox(xw), z = oz(zw);
   const mx = Math.abs(x - AXIS); // mirrored noise -> fair, symmetric coastline
@@ -93,7 +95,8 @@ export function rawHeight(xw, zw) {
   const land = sstep(1.03, 0.85, d);
   let h = -5.5 + land * 7.2 - sstep(0.98, 1.3, d) * 3.5 - sstep(1.2, 1.8, d) * 6;
   if (h < 0.3) h = 0.3 - (0.3 - h) * 1.5;
-  h += (N.fbm(mx * 0.031, z * 0.031, 4) * 0.5 + 0.5) * 1.6 * land * land;
+  h += (N.fbm(mx * 0.031, z * 0.031, 4) * 0.5 + 0.5) * (FLAT ? 0.7 : 1.6) * land * land;
+  if (!FLAT) {
 
   const dv0 = Math.hypot(x - V0[0], z - V0[1]);
   const dv = dv0 * (1 + 0.07 * N.n2(Math.atan2(z - V0[1], Math.abs(x - V0[0])) * 2, 0.5));
@@ -111,13 +114,21 @@ export function rawHeight(xw, zw) {
   const dt = Math.hypot(x - T0[0], (z - T0[1]) * 1.1) + N.fbm(x * 0.045, z * 0.045, 2) * 3.5;
   const hill = 8.1 * sstep(12.5 * HS, 2.5, dt);
   if (hill > 0.01) { const q = hill / 0.9, fl = Math.floor(q), fr = q - fl; h += (fl + sstep(0.62, 1, fr)) * 0.9; }
+  }
   for (const [ax, az, bx, bz] of SANDBARS) {
     const sd = segDist(mx, z, ax, az, bx, bz) + N.n2(mx * 0.3, z * 0.3) * 0.6;
     if (sd < 4.5) h = Math.max(h, mix(-4, 0.42, sstep(4.5, 1.6, sd)));
   }
   for (const [ix, iz, r] of [[AXIS - 84, 36, 7], [AXIS - 34, 64, 6], [-59, 31, 4], [-53, -42, 3.5], [-12, 54, 3], [-82, -8, 5], [-73, -60, 4], [-37, 62, 4.5], [-84, 52, 3.5], [-96, 22, 3], [-28, -70, 3.5]]) for (const sx of [ix, 2 * AXIS - ix]) {
     const di = Math.hypot(x - sx, z - iz) + N.fbm(mx * 0.2, z * 0.2, 2) * 1.4;
-    if (di < r + 6) h = Math.max(h, mix(-9, 3, sstep(r + 6, r * 0.3, di)) + N.ridge(mx * 0.3, z * 0.3, 2) * 1.6 * sstep(r, 0, di));
+    if (di < r + 6) h = Math.max(h, mix(-9, FLAT ? 1.1 : 3, sstep(r + 6, r * 0.3, di)) + N.ridge(mx * 0.3, z * 0.3, 2) * (FLAT ? 0.4 : 1.6) * sstep(r, 0, di));
+  }
+  if (FLAT) { // central inland sea, open to the ocean through the north and south straits, so boats can sail
+    const [scx, scz] = tileCenter(MID, FOLD_R);
+    const ds = Math.hypot((xw0 - scx) / (5.6 * TILE), (zw0 - scz) / (4.6 * TILE)) + 0.06 * N.fbm(Math.abs(xw0 - scx) * 0.12, Math.abs(zw0 - scz) * 0.12, 2);
+    if (ds < 1.15) h = mix(h, -3.2, sstep(1.15, 0.85, ds));
+    const dx = Math.abs(xw0 - scx) / TILE, dz = Math.abs(zw0 - scz) / TILE; // straits to the open sea
+    if (dz > 3.5 && dz < 12 && dx < 3) h = mix(h, -3, sstep(3, 2.2, dx + 0.3 * N.fbm(dz * 0.4, dx * 0.4, 2)));
   }
   const wi = tileField(xw, zw, isRiver);
   if (wi > 0) h = mix(h, Math.min(h, -1.5), sstep(0.42, 0.72, wi));
@@ -165,8 +176,8 @@ export function classify() {
       const dv = Math.hypot(qx - V0[0], qz - V0[1]);
       const dt = Math.hypot(qx - T0[0], (qz - T0[1]) * 1.1);
       if (isRiver(c, r) || wet > 12) t = 'W';
-      else if (dv < 9) t = 'G';
-      else if (dt < 11 * HS && m > 0.9) t = 'T';
+      else if (!FLAT && dv < 9) t = 'G';
+      else if (!FLAT && dt < 11 * HS && m > 0.9) t = 'T';
       else if (m > 4.2 || mxh - mn > 4.5) t = 'H';
       else if (m < 1.1 && wet > 0) t = 'P';
       else if (Math.hypot(qx - AXIS, qz - 4) < 14) t = 'K';
@@ -213,6 +224,7 @@ export function classify() {
   MAP[15][13] = 'K';
   for (let r = FOLD_R; r < ROWS; r++) for (let c = MID + 1; c < COLS; c++) MAP[r][c] = MAP[r][mirrorC(c)]; // exact east-west mirror
   for (let r = 0; r < FOLD_R; r++) MAP[r] = MAP[mirrorR(r)].slice(); // exact 4-way symmetry
+  if (FLAT) for (let c = 0; c < COLS; c++) if (MAP[FOLD_R][c] === 'W' && c > 10 && c < COLS - 11) MAP[FOLD_R][c] = 'B'; // one long bridge across the inland sea
   return MAP;
 }
 

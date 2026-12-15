@@ -557,7 +557,7 @@ function addCandi(x, z, s, ry) {
   for (let k = 0; k < 500; k++) { const x = W.TERRACE[0] + (R() - 0.5) * 16, z = W.TERRACE[1] + (R() - 0.5) * 16; const h = W.heightAt(x, z); if (h > bh) { bh = h; best = [x, z]; } }
   const t = W.worldToTile(...best); const [cx, cz] = W.tileCenter(...t);
   addCandi(cx - 1.6, cz - 1.6, 0.42, 0.3);
-  addCandi(W.MESA[0] + 4, W.MESA[1] - 4, 0.5, -0.3);
+  if (!W.FLAT) addCandi(W.MESA[0] + 4, W.MESA[1] - 4, 0.5, -0.3);
 }
 for (const m of candiList) for (const s of [-1, 1]) {
   const off = new THREE.Vector3(s * 1.1, 0, 4.2 * m.scale.x + 0.3).applyAxisAngle(new THREE.Vector3(0, 1, 0), m.rotation.y);
@@ -659,9 +659,9 @@ const crater = new THREE.Vector3(W.VOLCANO[0], W.heightAt(W.VOLCANO[0] + 4.6 * W
 const smoke = [];
 for (let i = 0; i < 30; i++) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x8a8580, transparent: true, depthWrite: false, opacity: 0 }));
-  s.userData.t = i / 30; scene.add(s); smoke.push(s);
+  s.userData.t = i / 30; if (!W.FLAT) { scene.add(s); smoke.push(s); }
 }
-const lavaLight = new THREE.PointLight(0xff6a20, 60, 30, 1.6); lavaLight.position.copy(crater).add(new THREE.Vector3(0, 2, 0)); scene.add(lavaLight);
+const lavaLight = new THREE.PointLight(0xff6a20, 60, 30, 1.6); lavaLight.position.copy(crater).add(new THREE.Vector3(0, 2, 0)); if (!W.FLAT) scene.add(lavaLight);
 const clouds = [];
 const cloudMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, transparent: true, opacity: 0.8, emissive: 0xffc9a0, emissiveIntensity: 0.05, color: 0xf3e6dc, depthWrite: false });
 for (let i = 0; i < 11; i++) {
