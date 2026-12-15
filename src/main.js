@@ -235,9 +235,9 @@ const GRID_GLSL = `
     float unexp = 1.0 - smoothstep(0.18 + n * 0.12, 0.42 + n * 0.12, v);
     float dim = 1.0 - smoothstep(0.62, 0.92, v);
     float lum = dot(col, vec3(0.3, 0.59, 0.11));
-    col = mix(col, mix(col, vec3(lum), 0.55) * 0.62, dim);
-    vec3 cloud = mix(vec3(0.16, 0.18, 0.26), vec3(0.36, 0.35, 0.42), n);
-    return mix(col, cloud + col * 0.08, unexp * 0.93);
+    col = mix(col, mix(col, vec3(lum), 0.45) * 0.72, dim);
+    vec3 cloud = mix(vec3(0.50, 0.54, 0.60), vec3(0.68, 0.70, 0.75), n); // light morning mist, the land faintly shows through
+    return mix(col, cloud * 0.8 + col * 0.22, unexp * 0.9);
   }
   vec3 gridShade(vec3 base, vec3 wp, float onWater) {
     vec2 g = (wp.xz - uGridOrigin) / uTile;
