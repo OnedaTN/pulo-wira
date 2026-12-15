@@ -150,9 +150,11 @@ export function initGame(ctx) {
     if (u.shield) d += 0.2;
     return d;
   }
-  const guardsOf = (f) => Math.min(3, units.filter((u) => !u.dead && u.team === f.team && !u.T.fort && Math.abs(u.c - f.c) + Math.abs(u.r - f.r) <= 1).length);
+  // keraton has no weapon of its own: guards standing on or next to it answer with their own attacks
+  const guardUnits = (f) => units.filter((u) => !u.dead && u.team === f.team && !u.T.fort && !u.T.lord && Math.abs(u.c - f.c) + Math.abs(u.r - f.r) <= 1);
+  const guardsOf = (f) => guardUnits(f).length;
   function calc(att, def, skill) {
-    let atk = att.T.atk + (skill ? skill.bonus : 0) + (att.T.fort ? 4 * guardsOf(att) : 0);
+    let atk = att.T.atk + (skill ? skill.bonus : 0) + 0;
     if (att.type === 'anoman' && W.tileAt(att.c, att.r) === 'A') atk += 3;
     const adv = att.T.adv.includes(classOf(def)) ? 1.25 : 1;
     const crit = Math.random() < 0.1;
@@ -201,7 +203,8 @@ export function initGame(ctx) {
   let aiTeam = 'red';
   const alive = (team) => !(kingdom[team] && kingdom[team].out) && units.some((u) => !u.dead && u.team === team && (u.T.fort || (!u.T.guard && !u.T.lord)));
   const CP_MAX = 6, FINAL_AT = (+params.get('final') || 900) * 1000, LORD_TURN = 6, BIRD_MAX = 3, TAX = 15, FORT_TAX = 25;
-  const kingdom = Object.fromEntries(W.TEAMS.map((t) => [t, { gold: 100, cp: CP_MAX }]));
+  const kingdom = Object.fromEntries(W.TEAMS.map((t) => [t, { gold: 100, cp: CP_MAX, lv: 1 }]));
+  const FORT_LV = [null, { n: 'Dasar' }, { n: 'Menengah', cost: 150, hp: 60 }, { n: 'Tinggi', cost: 250, hp: 70 }];
   const villages = []; // { c, r, owner, pending: {team, id} | null, guardDue: team | null, flag }
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') villages.push({ c, r, owner: null, pending: null, guardDue: null, flag: null });
   const villageAt = (c, r) => villages.find((v) => v.c === c && v.r === r);
@@ -236,7 +239,9 @@ export function initGame(ctx) {
   }
   const RECRUITS = ['prajurit', 'pemanah', 'dukun', 'kebo', 'resi', 'ketapel', 'elang', 'arca', 'basuki'];
   const countOf = (team, type) => units.filter((u) => !u.dead && u.team === team && u.type === type).length;
-  const locked = (team, type) => { const T = TYPES[type]; return (T.unlock && turn < T.unlock) || (T.max && countOf(team, type) >= T.max); };
+  const UNIT_CAP = 12; // per kingdom, hero and allied Lords not counted
+  const armyOf = (team) => units.filter((u) => !u.dead && u.team === team && !u.T.fort && !u.T.hero && !u.T.lord).length;
+  const locked = (team, type) => { const T = TYPES[type]; return armyOf(team) >= UNIT_CAP || (T.unlock && turn < T.unlock) || (T.max && countOf(team, type) >= T.max); };
   const birdsOf = (team) => units.filter((u) => !u.dead && u.team === team && u.T.scout).length;
   // ---- item shop (gold earned in the match only; 3 slots per hero)
   const ITEMS = {
@@ -262,6 +267,27 @@ export function initGame(ctx) {
     if (n) { const ring = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: auraTex, color: col.multiplyScalar(1.6 / n), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); ring.position.y = 0.12; ring.userData.aura = true; u.g.add(ring); u.dressing.push(ring); u.aura = ring; } else u.aura = null;
   }
   const heroOf = (team) => units.find((u) => !u.dead && u.team === team && u.T.hero);
+  const fortOf = (team) => units.find((u) => !u.dead && u.team === team && u.T.fort);
+  const stars = (n) => '⭐'.repeat(n);
+  function canUpgrade(team) { const k = kingdom[team], nx = FORT_LV[k.lv + 1]; return !!nx && !finalOn && !k.out && k.gold >= nx.cost && k.cp > 0 && fortOf(team); }
+  function fortLook(team, lv) { // each level adds brick meru towers and a taller gate: grander, no new powers
+    const grp = ctx.forts[team]; if (!grp) return; const fm = grp.children[0]; fm.scale.setScalar(0.86 + (lv - 1) * 0.1);
+    const [c, r] = W.FORTS[team]; const [x, z] = W.tileCenter(c, r); const y0 = W.heightAt(x, z);
+    const brick = new THREE.MeshStandardMaterial({ color: 0xB4553A, roughness: 0.9, flatShading: true }), roof = new THREE.MeshStandardMaterial({ color: lv >= 3 ? 0xE9B949 : 0x5A4630, roughness: lv >= 3 ? 0.4 : 0.9, metalness: lv >= 3 ? 0.4 : 0, flatShading: true });
+    const meru = (px, pz, tiers, s) => { const g = new THREE.Group(); let y = 0; { const b = new THREE.Mesh(new THREE.BoxGeometry(0.7 * s, 0.9 * s, 0.7 * s), brick); b.position.y = 0.45 * s; g.add(b); } y = 0.9 * s; for (let i = 0; i < tiers; i++) { const w = (0.95 - i * 0.18) * s; const m = new THREE.Mesh(new THREE.ConeGeometry(w * 0.75, 0.38 * s, 4), roof); m.rotation.y = Math.PI / 4; m.position.y = y + 0.19 * s; g.add(m); y += 0.3 * s; } g.position.set(px, W.heightAt(px, pz) , pz); g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); grp.add(g); return g; };
+    if (lv === 2) { meru(x - 1.15, z - 1.15, 3, 1.0); meru(x + 1.15, z + 1.15, 3, 1.0); }
+    if (lv === 3) { meru(x + 1.15, z - 1.15, 5, 1.15); meru(x - 1.15, z + 1.15, 5, 1.15); for (const o of grp.children) if (o.isGroup && !o.userData.cloth) o.scale.multiplyScalar(1.12); }
+    void y0;
+  }
+  async function upgradeFort(team) {
+    const k = kingdom[team], nx = FORT_LV[k.lv + 1], f = fortOf(team); if (!canUpgrade(team)) return false;
+    k.gold -= nx.cost; k.cp--; k.lv++; f.maxHp += nx.hp; f.hp = Math.min(f.maxHp, f.hp + nx.hp); f.hpShown = f.hp; hpCanvas(f);
+    fortLook(team, k.lv);
+    const p = f.g.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+    if (team === 'blue' || seen(f.c, f.r)) { sparks(p, [0xFFE7A0, 0xE9B949, 0xffffff], 40, 0.6, 3.5, 1.4); sparks(f.g.position.clone(), [0xB9A58A, 0x8a7a66], 24, 0.4, 2, 1.2); floatText(unitTop(f, 1.2), stars(k.lv) + ' +' + nx.hp, 'adv'); shakeAmt = 0.25; }
+    setTop(); return true;
+  }
+
   function buyItem(team, id) {
     const k = kingdom[team], it = ITEMS[id], h = heroOf(team); if (!k || !h || k.gold < it.cost) return false;
     if (!it.once && (h.items.length >= 3 || h.items.includes(id))) return false;
@@ -296,14 +322,15 @@ export function initGame(ctx) {
     end.style.display = state === 'player' ? '' : 'none';
     end.classList.toggle('pulse', state === 'player' && k.cp <= 0);
     drawRoster(); if (typeof sel === 'undefined' || !sel) unitCard(null);
-    $('mystats').innerHTML = st('⚡', `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st('🪙', k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st('🏠', ownedBy('blue'), 'Desa yang kamu kuasai');
+    $('mystats').innerHTML = st('🏯', stars(k.lv), 'Keraton ' + FORT_LV[k.lv].n + '. Naikkan level lewat keraton: HP bertambah, bangunan makin megah.') + st('⚡', `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st('🪙', k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st('🏠', ownedBy('blue'), 'Desa yang kamu kuasai');
   }
   // ------------------------------------------------------------ roster (bottom-centre)
   const rosterIdx = {};
   function drawRoster() {
     const el = $('roster'); const mine = units.filter((u) => !u.dead && u.team === 'blue' && !u.T.fort);
     const groups = new Map(); for (const u of mine) { const k = u.type; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(u); }
-    el.innerHTML = [...groups].map(([k, arr]) => { const T = arr[0].T, im = T.sprite && SPR[T.sprite] ? `<img src="${SPR[T.sprite].src}" alt="">` : (T.icon || '•'); const done = arr.every((u) => u.acted); return `<button data-k="${k}" class="${done ? 'done' : ''}" data-tip="<b>${T.name}</b>${arr.length} unit, ${arr.filter((u) => !u.acted).length} siap">${im}<b>${arr.length}</b></button>`; }).join('');
+    const n = armyOf('blue');
+    el.innerHTML = `<span class="cap ${n >= UNIT_CAP ? 'full' : ''}" data-tip="Jumlah pasukan (hero dan Lord tidak dihitung). Batas ${UNIT_CAP}.">${n}/${UNIT_CAP}</span>` + [...groups].map(([k, arr]) => { const T = arr[0].T, im = T.sprite && SPR[T.sprite] ? `<img src="${SPR[T.sprite].src}" alt="">` : (T.icon || '•'); const done = arr.every((u) => u.acted); return `<button data-k="${k}" class="${done ? 'done' : ''}" data-tip="<b>${T.name}</b>${arr.length} unit, ${arr.filter((u) => !u.acted).length} siap">${im}<b>${arr.length}</b></button>`; }).join('');
     el.querySelectorAll('button').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const arr = (groups.get(b.dataset.k) || []).slice().sort((a, b2) => (a.acted - b2.acted)); if (!arr.length) return; const i = (rosterIdx[b.dataset.k] = ((rosterIdx[b.dataset.k] ?? -1) + 1) % arr.length); const u = arr[i]; const to = tilePos(u.c, u.r); const off = camera.position.clone().sub(controls.target); flyTo({ pos: to.clone().add(off), target: to }, 0.45); if (state === 'player' && !u.acted) select(u); else unitCard(u); }));
   }
   // ------------------------------------------------------------ minimap (top-left)
@@ -354,6 +381,7 @@ export function initGame(ctx) {
     }
     el.innerHTML = `${slots}<button class="ib" id="uc-shop" data-tip="Toko item (beli di mana saja, emas dari permainan)">🏪</button><button class="ib" id="uc-rec" data-tip="Rekrut pasukan di keraton" ${finalOn ? 'disabled' : ''}>🛡️</button>${info}`;
     el.querySelector('#uc-shop').onclick = (e) => { e.stopPropagation(); if (state === 'player') openShop(); };
+    if (armyOf('blue') >= UNIT_CAP) el.querySelector('#uc-rec').classList.add('full');
     el.querySelector('#uc-rec').onclick = (e) => { e.stopPropagation(); if (state === 'player') openRecruit(); };
     el.classList.add('on');
   }
@@ -362,7 +390,7 @@ export function initGame(ctx) {
     const el = $('actions');
     if (!u || u.team !== 'blue' || u.acted || state !== 'player') { el.innerHTML = ''; el.classList.remove('on'); return; }
     const b = (id, label, sub, dis) => `<button data-a="${id}" class="${action === id ? 'sel' : ''}" ${dis ? 'disabled' : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
-    if (u.T.fort) { el.innerHTML = finalOn ? '' : `<button class="ab" data-tip="Rekrut di keraton" id="fort-rec">🛡️</button>`; el.classList.add('on'); const b0 = el.querySelector('#fort-rec'); if (b0) b0.onclick = (e) => { e.stopPropagation(); openRecruit(); }; return; }
+    if (u.T.fort) { const k = kingdom.blue, nx = FORT_LV[k.lv + 1]; el.innerHTML = finalOn ? '' : `<button class="ab" data-tip="Rekrut di keraton" id="fort-rec">🛡️</button>` + (nx ? `<span class="sk-row"><button class="skb ult" id="fort-up" ${canUpgrade('blue') ? '' : 'disabled'} data-tip="<b>Naikkan keraton ke ${nx.n}</b>${stars(k.lv)} → ${stars(k.lv + 1)}<br>HP keraton +${nx.hp}, bangunan makin megah. 🪙 ${nx.cost}, 1 aksi."><i>🏯</i><span class="mp">${nx.cost}</span></button></span>` : ''); const bu = el.querySelector('#fort-up'); if (bu) bu.onclick = async (e) => { e.stopPropagation(); if (await upgradeFort('blue')) { actionBar(u); unitCard(u); } }; el.classList.add('on'); const b0 = el.querySelector('#fort-rec'); if (b0) b0.onclick = (e) => { e.stopPropagation(); openRecruit(); }; return; }
     if (u.T.lord) { el.innerHTML = `<button data-a="ltarget" class="ab" data-tip="Sasaran Lord: ${u.lordTarget ? TEAM_SHORT[u.lordTarget].replace(' (AI)', '') : 'belum dipilih'}. Ketuk untuk ganti (1 aksi)." style="border-color:${TEAM_CSS[u.lordTarget] || '#fff'}!important" ${kingdom.blue.cp > 0 ? '' : 'disabled'}>🎯</button>`; el.classList.add('on'); el.querySelector('button').onclick = () => pickLordTarget(u, true); return; }
     if (!canAct(u)) { el.innerHTML = '<button class="ab" disabled data-tip="Aksi habis. Akhiri giliran.">⚡</button>'; el.classList.add('on'); return; }
     const v = villageAt(u.c, u.r); const capt = v && v.owner !== 'blue' && !u.T.scout && !u.T.sky && !(v.pending && v.pending.team === 'blue');
@@ -688,7 +716,7 @@ export function initGame(ctx) {
   function counterReason(def, att, skill) {
     if (def.hp <= 0) return null;
     if (skill?.noCounter) return 'Target tidak membalas: ' + skill.n;
-    if (def.T.fort && !guardsOf(def)) return 'Keraton tanpa penjaga tidak membalas';
+    if (def.T.fort) return guardUnits(def).some((g) => canHit(g, att)) ? 'fort' : 'Keraton tanpa penjaga tidak membalas';
     if (canHit(def, att)) return '';
     if (def.type === 'ketapel' && dist(def, att) === 1) return 'Ketapel tidak bisa membalas dari jarak 1';
     if (def.T.range[0] > 1 && dist(def, att) === 1) return `${def.T.name} tidak bisa membalas dari dekat`;
@@ -709,6 +737,7 @@ export function initGame(ctx) {
     if (animMode === 'off') {
       def.hp = Math.max(0, def.hp - res.dmg); def.hpShown = def.hp; hpCanvas(def); floatText(unitTop(def, 0.9), '-' + res.dmg, 'dmg');
       let cRes = null; const reason = counterReason(def, att, skill);
+      if (reason === 'fort') for (const g of guardUnits(def).filter((g) => canHit(g, att))) { if (att.hp <= 0) break; const r2 = calc(g, att, null); att.hp = Math.max(0, att.hp - r2.dmg); att.hpShown = att.hp; hpCanvas(att); floatText(unitTop(att, 0.9), '-' + r2.dmg, 'dmg'); }
       if (reason === '') { cRes = calc(def, att, null); att.hp = Math.max(0, att.hp - cRes.dmg); att.hpShown = att.hp; hpCanvas(att); floatText(unitTop(att, 0.9), '-' + cRes.dmg, 'dmg'); }
       if (skill?.recoil) att.hp = Math.max(1, att.hp - skill.recoil);
       await postBattle(att, def, skill); return;
@@ -741,6 +770,7 @@ export function initGame(ctx) {
     // 2.4–3.6 counter
     const reason = counterReason(def, att, skill);
     if (reason === '') { const cRes = calc(def, att, null); await strike(def, att, null, cRes, [ids[1], ids[0]]); }
+    else if (reason === 'fort') { for (const g of guardUnits(def).filter((g) => canHit(g, att))) { if (att.hp <= 0) break; await strike(g, att, null, calc(g, att, null), [ids[1], ids[0]]); } }
     else if (reason) { $('b-reason').textContent = reason; $('b-reason').className = 'show'; await wait(0.7); $('b-reason').className = ''; }
     // 3.6–5.2 fall / pose
     const falls = [att, def].filter((u) => u.hp <= 0);
@@ -885,6 +915,7 @@ export function initGame(ctx) {
     const isFoe = (x) => !x.dead && x.team !== team && (x.team !== 'neutral' || x.T.guard || x.T.lord) && (!x.T.scout || (x.revealed || 0) >= turn);
     const mine = units.filter((u) => u.team === team && !u.dead && !u.T.fort && (!lordsOnly || u.T.lord));
     if (!lordsOnly) for (const u of mine) if (u.T.radar && !u.radarCd && k.cp > 2) radar(u);
+    if (!lordsOnly && turn >= 4 && FORT_LV[k.lv + 1] && k.gold >= FORT_LV[k.lv + 1].cost + 120 && k.cp > 3) await upgradeFort(team);
     const plans = [];
     for (const u of mine) {
       if (u.acted) continue;

@@ -76,10 +76,10 @@ controls.addEventListener('change', () => {
   const ny = lim(t.y, 0, 9); // target may rise to unit height (close-up battles), never below the sea
   if (nx !== t.x || nz !== t.z || ny !== t.y) { const d = new THREE.Vector3(nx - t.x, ny - t.y, nz - t.z); t.add(d); camera.position.add(d); }
 });
-const HOME = new THREE.Vector3(W.AXIS, 0, W.FZ);
+const HOME = (() => { const [c, r] = W.FORTS.blue; const [x, z] = W.tileCenter(c + 2, r - 2); return new THREE.Vector3(x, 0, z); })(); // start framed on the player's keraton
 function homeView() {
   const portrait = innerHeight > innerWidth;
-  const dist = portrait ? 300 : 200, pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
+  const dist = portrait ? 80 : 50, pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
   const pos = new THREE.Vector3(Math.sin(az) * Math.sin(pol) * dist, Math.cos(pol) * dist, Math.cos(az) * Math.sin(pol) * dist).add(HOME);
   return { pos, target: HOME.clone() };
 }
@@ -455,8 +455,8 @@ const palms = [[], []], trees = [[], []], pines = [], bushes = [], rocks = [[], 
 const put = (list, x, z, s, extra = {}) => list.push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: s * 0.62, tint: 0.88 + R() * 0.24, ...extra });
 const TS = W.TILE / 6;
 const EDGE = [[-1.95, -1.95], [0, -2.1], [1.95, -1.95], [2.1, 0], [1.95, 1.95], [0, 2.1], [-1.95, 1.95], [-2.1, 0]].map(([a, b]) => [a * TS, b * TS]);
-const CORNER = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(([a, b]) => [a * TS * 2.05, b * TS * 2.05]);
-const TREE_S = 1.6; // trees stand taller than a soldier (~2.3)
+const CORNER = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(([a, b]) => [a * TS * 2.3, b * TS * 2.3]);
+const TREE_S = 1.3; // trees stand taller than a soldier (~2.3)
 const jitter = () => (R() - 0.5) * 0.6 * TS;
 const nearVillage = new Set();
 for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) nearVillage.add((c + dc) + ',' + (r + dr));
@@ -465,14 +465,14 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
   const dv = Math.hypot(cx - W.VOLCANO[0], cz - W.VOLCANO[1]);
   const dm = Math.hypot(cx - W.MESA[0], cz - W.MESA[1]);
   if (t === 'A') {
-    for (const [ox, oz] of CORNER) if (R() < 0.6) put(trees[R() < 0.5 ? 0 : 1], cx + ox + jitter() * 0.4, cz + oz + jitter() * 0.4, (0.6 + R() * 0.2) * TREE_S);
-    for (const [ox, oz] of EDGE) if (R() < 0.06) put(bushes, cx + ox, cz + oz, 0.7);
+    // forest: a tidy clump on 2-3 corners, centre always clear for the unit
+    const skip = Math.floor(R() * 4), two = R() < 0.5; CORNER.forEach(([ox, oz], i) => { if (i === skip || (two && i === (skip + 2) % 4)) return; put(trees[R() < 0.5 ? 0 : 1], cx + ox, cz + oz, (0.62 + R() * 0.16) * TREE_S); });
   } else if (t === 'P') {
-    for (const [ox, oz] of CORNER) if (R() < 0.35) put(palms[R() < 0.5 ? 0 : 1], cx + ox, cz + oz, (0.8 + R() * 0.3) * 1.6);
+    for (const [ox, oz] of CORNER) if (R() < 0.14) put(palms[R() < 0.5 ? 0 : 1], cx + ox, cz + oz, (0.8 + R() * 0.3) * 1.35);
   } else if (t === 'S' || t === 'R') {
-    for (const [ox, oz] of EDGE) { const q = R(); if (q < 0.015) put(trees[0], cx + ox * 1.05, cz + oz * 1.05, 0.55 * TREE_S); else if (q < 0.06) put(bushes, cx + ox + jitter(), cz + oz + jitter(), 0.6 + R() * 0.4); else if (q < 0.26 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => W.tileAt(c + a, r + b) === 'W' || W.tileAt(c + a, r + b) === 'P')) put(palms[0], cx + ox * 1.05, cz + oz * 1.05, 0.8 * 1.6); }
+    for (const [ox, oz] of EDGE) { const q = R(); if (q < 0) {} else if (q < 0.03) put(bushes, cx + ox + jitter(), cz + oz + jitter(), 0.6 + R() * 0.4); else if (q < 0.07 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => W.tileAt(c + a, r + b) === 'W' || W.tileAt(c + a, r + b) === 'P')) put(palms[0], cx + ox * 1.1, cz + oz * 1.1, 0.8 * 1.35); }
   } else if (t === 'K') {
-    for (const [ox, oz] of EDGE) { const q = R(); if (q < 0.18) put(rocks[1], cx + ox + jitter(), cz + oz + jitter(), 0.4 + R() * 0.4); else if (q < 0.3) put(bushes, cx + ox, cz + oz, 0.5, { tint: 0.75 }); }
+    for (const [ox, oz] of EDGE) { const q = R(); if (q < 0.08) put(rocks[1], cx + ox + jitter(), cz + oz + jitter(), 0.4 + R() * 0.4); else if (q < 0.12) put(bushes, cx + ox, cz + oz, 0.5, { tint: 0.75 }); }
   } else if (t === 'H') {
     for (const [ox, oz] of EDGE) {
       const q = R(); const x = cx + ox + jitter(), z = cz + oz + jitter();
@@ -500,7 +500,7 @@ if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   const tufts = [], stumps = [], carts = [];
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
     const t = W.tileAt(c, r); const [cx, cz] = W.tileCenter(c, r);
-    if (t === 'S' || t === 'A' || t === 'R' || t === 'K') for (let k = 0; k < 4; k++) if (R() < 0.55) { const x = cx + (R() - 0.5) * W.TILE * 0.9, z = cz + (R() - 0.5) * W.TILE * 0.9; tufts.push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6.28, s: 0.8 + R() * 0.7, tint: 0.9 + R() * 0.2 }); }
+    if (t === 'S' || t === 'A' || t === 'R' || t === 'K') for (let k = 0; k < 2; k++) if (R() < 0.4) { const x = cx + (R() - 0.5) * W.TILE * 0.9, z = cz + (R() - 0.5) * W.TILE * 0.9; tufts.push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6.28, s: 0.8 + R() * 0.7, tint: 0.9 + R() * 0.2 }); }
     if (t === 'A' && R() < 0.3) for (const [ox, oz] of EDGE) if (R() < 0.15) { const x = cx + ox, z = cz + oz; stumps.push({ x, y: W.heightAt(x, z) - 0.03, z, ry: R() * 6, s: 0.8 + R() * 0.5 }); }
     if (false && t === 'D') { const a = R() * 6.28, x = cx + Math.cos(a) * W.TILE * 0.38, z = cz + Math.sin(a) * W.TILE * 0.38; carts.push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6.28, s: 0.9 }); }
   }
@@ -537,7 +537,7 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
     const t = W.tileAt(c + dc, r + dr); if (!t || !LAND.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ux = Math.sign(dc) || (R() < 0.5 ? -1 : 1), uz = Math.sign(dr) || (R() < 0.5 ? -1 : 1);
     if (R() < (dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 0.92, z = nz + uz * 0.92; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.42); }
-    if (R() < 0.6) { const x = nx - ux * 0.95, z = nz + uz * 0.95; palms[(c + r) & 1].push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: (0.75 + R() * 0.25) * 0.62, tint: 0.9 + R() * 0.2 }); }
+    if (R() < 0.3) { const x = nx - ux * 0.95, z = nz + uz * 0.95; palms[(c + r) & 1].push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: (0.75 + R() * 0.25) * 0.62, tint: 0.9 + R() * 0.2 }); }
   }
 }
 instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]);
