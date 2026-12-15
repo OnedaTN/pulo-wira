@@ -63,12 +63,15 @@ export function palmGeo(variant = 0) {
 
 export function treeGeo(variant = 0) {
   const parts = [];
-  parts.push(paint(T(new THREE.CylinderGeometry(0.13, 0.2, 1.5, 7), 0, 0.75, 0), 0x8A5A36));
-  const greens = variant === 0 ? [0x6CBF4A, 0x7ACB52, 0x5FB043] : [0x4FA54A, 0x5DB352, 0x46984A];
-  const blobs = variant === 0 ? [[0, 2.15, 0, 1.2], [0.7, 1.8, 0.35, 0.8], [-0.6, 1.85, -0.25, 0.85]] : [[0, 2.3, 0, 1.15], [0.1, 3.0, 0.05, 0.75]];
-  blobs.forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, greens[i % 3], 0.92)));
-  if (variant === 0) for (const [x, y, z] of [[0.75, 2.3, 0.85], [-0.9, 2.0, 0.6], [0.35, 1.6, 1.05], [-0.4, 2.9, 0.5], [1.05, 1.75, -0.3]]) parts.push(blob(0.13, x, y, z, 0xF08A3A));
-  return merge(parts, true);
+  const trunk = new THREE.CylinderGeometry(0.14, 0.24, 1.5, 5);
+  parts.push(paint(T(trunk, 0, 0.75, 0), 0x6B4A2E));
+  const greens = variant === 0 ? [0x3F8F3A, 0x4E9F3D, 0x37813A] : [0x2E7D4F, 0x3A8B4E, 0x266B43];
+  const blobs = [[0, 2.1, 0, 1.25], [0.75, 1.7, 0.3, 0.85], [-0.65, 1.8, -0.25, 0.9], [0.1, 2.7, -0.2, 0.8]];
+  blobs.forEach(([x, y, z, r], i) => {
+    const g = new THREE.IcosahedronGeometry(r, 0);
+    g.rotateY(i); parts.push(paint(T(g, x, y, z), greens[i % 3], 0.18));
+  });
+  return merge(parts);
 }
 export function pineGeo() {
   const parts = [];
@@ -81,8 +84,9 @@ export function pineGeo() {
 
 export function bushGeo() {
   const parts = [];
-  [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, [0x6CBF4A, 0x7ACB52, 0x5DB04B][i], 0.85)));
-  return merge(parts, true);
+  [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) =>
+    parts.push(paint(T(new THREE.IcosahedronGeometry(r, 0), x, y, z), [0x4E9F3D, 0x5DB04B, 0x3E8E3F][i], 0.2)));
+  return merge(parts);
 }
 
 export function rockGeo(seed = 0, hex = 0x77706A) {
@@ -109,61 +113,54 @@ function prism(w, h, d) { // gable roof, ridge along X
   return g;
 }
 
-// rumah panggung: stilts, porch with railing, steps, plank walls, windows, overhanging gable roof
-export function houseGeo(roofHex = 0xD9533B, wallHex = 0xD9A66B) {
+// rumah kayu panggung jaman kerajaan: teak walls, wooden shutters, hipped (limasan) roof of ijuk thatch or terracotta
+export function houseGeo(roofHex = 0x5A4630, wallHex = 0x9A6238) {
   const parts = [], B = (w, h, d, x, y, z, c, j = 0) => parts.push(paint(T(new THREE.BoxGeometry(w, h, d), x, y, z), c, j));
-  const legH = 0.55, fy = legH + 0.06, trim = 0xF3E6CF, dark = 0x6B4026;
-  for (const x of [-0.95, 0, 0.95]) for (const z of [-0.7, 0.35, 0.95]) B(0.13, legH, 0.13, x, legH / 2, z, 0x7A4A2A);
-  B(2.25, 0.12, 1.85, 0, fy, 0.12, 0xB9773F);                          // floor incl. porch
-  for (let i = 0; i < 6; i++) B(2.25, 0.02, 0.02, 0, fy + 0.065, -0.7 + i * 0.33, 0x9C5F30);
-  const wy = fy + 0.06, wh = 1.0;
-  B(1.9, wh, 1.15, 0, wy + wh / 2, -0.28, wallHex, 0.05);              // walls
-  for (let i = 1; i < 6; i++) B(1.92, 0.025, 1.17, 0, wy + i * (wh / 6), -0.28, 0xB98552);  // plank lines
-  for (const x of [-0.95, 0.95]) for (const z of [-0.85, 0.29]) B(0.09, wh, 0.09, x, wy + wh / 2, z, trim);
-  B(0.4, 0.66, 0.04, 0.45, wy + 0.33, 0.31, 0x2F6F73);                 // door
-  B(0.05, 0.05, 0.03, 0.6, wy + 0.33, 0.34, 0xF2C14E);
-  B(0.48, 0.06, 0.05, 0.45, wy + 0.69, 0.32, trim);
-  for (const x of [-0.45]) { B(0.52, 0.4, 0.04, x, wy + 0.55, 0.31, trim); B(0.42, 0.3, 0.05, x, wy + 0.55, 0.32, 0x3E6E9E); B(0.03, 0.3, 0.06, x, wy + 0.55, 0.33, trim); }
-  for (const z of [-0.6, -0.05]) { B(0.04, 0.34, 0.4, 0.96, wy + 0.58, z, trim); B(0.05, 0.26, 0.32, 0.965, wy + 0.58, z, 0x3E6E9E); }
-  // porch railing (front and sides), leaving the step opening
-  const ry = fy + 0.3;
-  for (const x of [-1.08, -0.75, -0.42, -0.09, 1.08]) B(0.06, 0.42, 0.06, x, fy + 0.21, 1.0, trim);
-  B(1.05, 0.06, 0.07, -0.58, ry + 0.12, 1.0, trim); B(0.05, 0.06, 0.07, 1.08, ry + 0.12, 1.0, trim);
-  for (const sx of [-1.08, 1.08]) { B(0.07, 0.06, 0.7, sx, ry + 0.12, 0.66, trim); B(0.06, 0.42, 0.06, sx, fy + 0.21, 0.35, trim); }
-  for (let i = 0; i < 3; i++) B(0.6, 0.07, 0.24, 0.5, fy - 0.12 - i * 0.17, 1.12 + i * 0.22, 0xA8693A);   // steps
-  // roof: two thick slabs with overhang + ridge + white fascia
-  const pitch = 0.6, half = 0.88, rw = 2.55;
-  for (const s2 of [-1, 1]) {
-    const r = new THREE.BoxGeometry(rw, 0.1, 1.2); r.rotateX(s2 * pitch); r.translate(0, wy + wh + 0.33, -0.28 + s2 * 0.5);
-    parts.push(paint(r, roofHex, 0.05));
-    const f = new THREE.BoxGeometry(rw + 0.02, 0.05, 0.06); f.translate(0, wy + wh + 0.02, -0.28 + s2 * 1.0); parts.push(paint(f, trim));
-    for (let i = 0; i < 4; i++) { const l = new THREE.BoxGeometry(rw + 0.01, 0.03, 0.04); l.translate(0, 0.065, -0.45 + i * 0.3); l.rotateX(s2 * pitch); l.translate(0, wy + wh + 0.33, -0.28 + s2 * 0.5); parts.push(paint(l, roofHex === 0xD9533B ? 0xB2432F : 0x245A5E)); }
+  const legH = 0.5, fy = legH + 0.06, wood = 0x6E4325, dark = 0x4A2C17;
+  for (const x of [-0.85, 0, 0.85]) for (const z of [-0.6, 0.6]) B(0.14, legH, 0.14, x, legH / 2, z, wood);
+  B(2.0, 0.12, 1.5, 0, fy, 0, 0x8A5530);
+  const wy = fy + 0.06, wh = 0.9;
+  B(1.8, wh, 1.3, 0, wy + wh / 2, 0, wallHex, 0.06);
+  for (let i = 1; i < 5; i++) B(1.82, 0.03, 1.32, 0, wy + i * (wh / 5), 0, 0x7E4E2B);      // plank seams
+  for (const x of [-0.9, 0.9]) for (const z of [-0.65, 0.65]) B(0.1, wh, 0.1, x, wy + wh / 2, z, dark);
+  B(0.42, 0.66, 0.05, 0.35, wy + 0.33, 0.67, dark);                                       // door
+  B(0.5, 0.08, 0.07, 0.35, wy + 0.71, 0.68, 0x8A5530);
+  for (const [x, z, ry] of [[-0.45, 0.67, 0], [0.91, -0.1, 1], [-0.91, -0.1, 1]]) {      // wooden shutters
+    const w = new THREE.BoxGeometry(0.36, 0.28, 0.05); if (ry) w.rotateY(Math.PI / 2); w.translate(x, wy + 0.55, z); parts.push(paint(w, 0x3B2414));
+    const f = new THREE.BoxGeometry(0.44, 0.05, 0.07); if (ry) f.rotateY(Math.PI / 2); f.translate(x, wy + 0.71, z); parts.push(paint(f, 0x8A5530));
   }
-  B(rw + 0.05, 0.09, 0.12, 0, wy + wh + 0.7, -0.28, trim);
-  const gable = new THREE.BufferGeometry(), gp = [];
-  for (const sx of [-0.95, 0.95]) gp.push(sx, wy + wh, -0.85, sx, wy + wh, 0.29, sx, wy + wh + 0.62, -0.28, sx, wy + wh, 0.29, sx, wy + wh, -0.85, sx, wy + wh + 0.62, -0.28);
-  gable.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3)); parts.push(paint(gable, 0xC98F5A));
-  for (const sx of [-0.97, 0.97]) for (let i = 0; i < 3; i++) B(0.02, 0.22, 0.04, sx, wy + wh + 0.2, -0.42 + i * 0.14, dark);
+  for (let i = 0; i < 3; i++) B(0.5, 0.07, 0.22, 0.35, fy - 0.1 - i * 0.16, 0.92 + i * 0.2, 0x7A4A28);  // steps
+  // limasan roof: 4-sided pyramid frustum + ridge, thick eaves
+  const roof = new THREE.CylinderGeometry(0.35, 1.75, 0.95, 4, 1); roof.rotateY(Math.PI / 4); roof.scale(1.25, 1, 0.95); roof.translate(0, wy + wh + 0.47, 0);
+  parts.push(paint(roof, roofHex, 0.08));
+  const eave = new THREE.CylinderGeometry(1.75, 1.8, 0.1, 4, 1); eave.rotateY(Math.PI / 4); eave.scale(1.25, 1, 0.95); eave.translate(0, wy + wh, 0);
+  parts.push(paint(eave, roofHex === 0x5A4630 ? 0x46361F : 0x8E3B22));
+  B(0.9, 0.12, 0.14, 0, wy + wh + 0.98, 0, roofHex === 0x5A4630 ? 0x3A2C1A : 0x7A321C);   // wuwungan ridge
+  for (const sx of [-1, 1]) { const o = new THREE.ConeGeometry(0.08, 0.3, 4); o.translate(sx * 0.48, wy + wh + 1.15, 0); parts.push(paint(o, 0x3A2C1A)); }
   return merge(parts);
 }
+// pagar bambu
 export function fenceGeo(len = 2.4) {
-  const parts = [], n = Math.round(len / 0.4);
-  for (let i = 0; i <= n; i++) parts.push(paint(T(new THREE.BoxGeometry(0.1, 0.42, 0.1), -len / 2 + i * (len / n), 0.21, 0), 0xEFE6D2));
-  for (const y of [0.16, 0.32]) parts.push(paint(T(new THREE.BoxGeometry(len, 0.06, 0.05), 0, y, 0.06), 0xC9794A));
+  const parts = [], n = Math.round(len / 0.22);
+  for (let i = 0; i <= n; i++) { const h = 0.5 + (i % 2) * 0.08; parts.push(paint(T(new THREE.CylinderGeometry(0.045, 0.05, h, 5), -len / 2 + i * (len / n), h / 2, 0), i % 3 ? 0xC9B26B : 0xB59B55)); }
+  for (const y of [0.18, 0.36]) { const r = new THREE.CylinderGeometry(0.035, 0.035, len, 5); r.rotateZ(Math.PI / 2); r.translate(0, y, 0.05); parts.push(paint(r, 0xA88C48)); }
   return merge(parts);
 }
+// obor bambu (torch)
 export function lampGeo() {
   const parts = [];
-  parts.push(paint(T(new THREE.CylinderGeometry(0.12, 0.16, 0.18, 8), 0, 0.09, 0), 0x22404A));
-  parts.push(paint(T(new THREE.CylinderGeometry(0.045, 0.05, 1.5, 8), 0, 0.9, 0), 0x22404A));
-  parts.push(paint(T(new THREE.CylinderGeometry(0.13, 0.1, 0.26, 8), 0, 1.75, 0), 0xFFD86B));
-  parts.push(paint(T(new THREE.ConeGeometry(0.2, 0.16, 8), 0, 1.96, 0), 0x22404A));
-  parts.push(paint(T(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8), 0, 1.62, 0), 0x22404A));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.05, 0.06, 1.6, 6), 0, 0.8, 0), 0xC9B26B));
+  for (const y of [0.4, 0.9, 1.35]) parts.push(paint(T(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 6), 0, y, 0), 0x9C8443));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.11, 0.07, 0.2, 6), 0, 1.68, 0), 0x5A3A20));
+  parts.push(paint(T(new THREE.ConeGeometry(0.11, 0.32, 6), 0, 1.93, 0), 0xFFB13B));
+  parts.push(paint(T(new THREE.ConeGeometry(0.06, 0.2, 6), 0, 2.02, 0), 0xFFE08A));
   return merge(parts);
 }
+// gentong (clay water jar)
 export function potGeo() {
-  const parts = [paint(T(new THREE.CylinderGeometry(0.16, 0.12, 0.24, 8), 0, 0.12, 0), 0xC8643C)];
-  parts.push(paint(T(new THREE.IcosahedronGeometry(0.2, 0), 0, 0.36, 0), 0x5DB04B, 0.1));
+  const parts = [];
+  const g = new THREE.SphereGeometry(0.26, 8, 6); g.scale(1, 1.1, 1); g.translate(0, 0.28, 0); parts.push(paint(g, 0x9C4F2E, 0.06));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.15, 0.17, 0.1, 8), 0, 0.57, 0), 0x86412A));
   return merge(parts);
 }
 export function sailboatGeo() {
@@ -211,23 +208,42 @@ export function candiGeo(scale = 1) {
   const g = merge(parts); g.scale(scale, scale, scale); return g;
 }
 
+// keraton bata merah ala Majapahit: brick walls with capstones, split gate (candi bentar), corner meru shrines, tiered meru tower, team banners
 export function fortGeo(teamHex) {
-  const parts = [];
-  const stone = 0xB2A895, dark = 0x8F8676;
-  const L = 3.3, H = 1.1;
-  for (const [x, z, w, d] of [[0, -L / 2, L, 0.35], [0, L / 2, L, 0.35], [-L / 2, 0, 0.35, L], [L / 2, 0, 0.35, L]])
-    parts.push(paint(T(new THREE.BoxGeometry(w, H, d), x, H / 2, z), stone, 0.08));
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    parts.push(paint(T(new THREE.CylinderGeometry(0.42, 0.5, 1.8, 8), x * L / 2, 0.9, z * L / 2), dark, 0.06));
-    parts.push(paint(T(new THREE.ConeGeometry(0.58, 0.8, 8), x * L / 2, 2.2, z * L / 2), teamHex));
+  const parts = [], B = (w, h, d, x, y, z, c, j = 0) => parts.push(paint(T(new THREE.BoxGeometry(w, h, d), x, y, z), c, j));
+  const brick = 0xB0553A, brickD = 0x93432D, cap = 0xC9B49A, ijuk = 0x4A3A28;
+  const L = 3.4, H = 0.95, t = 0.32;
+  // walls with a gap in the front (z+) for the gate
+  B(L, H, t, 0, H / 2, -L / 2, brick, 0.07); B(t, H, L, -L / 2, H / 2, 0, brick, 0.07); B(t, H, L, L / 2, H / 2, 0, brick, 0.07);
+  for (const sx of [-1, 1]) B(L / 2 - 0.45, H, t, sx * (L / 4 + 0.22), H / 2, L / 2, brick, 0.07);
+  for (const [w, d, x, z] of [[L + 0.1, t + 0.1, 0, -L / 2], [t + 0.1, L + 0.1, -L / 2, 0], [t + 0.1, L + 0.1, L / 2, 0], [L / 2 - 0.35, t + 0.1, -(L / 4 + 0.22), L / 2], [L / 2 - 0.35, t + 0.1, L / 4 + 0.22, L / 2]]) B(w, 0.1, d, x, H + 0.05, z, cap);
+  for (let i = 0; i < 3; i++) B(L + 0.02, 0.03, t + 0.02, 0, 0.25 + i * 0.25, -L / 2, brickD);
+  // candi bentar: two mirrored stepped towers flanking the gate
+  for (const sx of [-1, 1]) {
+    const x = sx * 0.42;
+    B(0.5, 0.9, 0.55, x, 0.45, L / 2, brick, 0.05);
+    B(0.42, 0.35, 0.47, x - sx * 0.02, 1.07, L / 2, brickD);
+    B(0.32, 0.3, 0.38, x - sx * 0.05, 1.4, L / 2, brick);
+    B(0.2, 0.25, 0.26, x - sx * 0.08, 1.67, L / 2, brickD);
+    parts.push(paint(T(new THREE.ConeGeometry(0.1, 0.25, 4), x - sx * 0.1, 1.92, L / 2), cap));
   }
-  // keep
-  parts.push(paint(T(new THREE.BoxGeometry(1.0, 1.9, 1.0), -0.95, 0.95, -0.95), stone, 0.06));
-  parts.push(paint(T(new THREE.ConeGeometry(0.85, 0.9, 4).rotateY(Math.PI / 4), -0.95, 2.35, -0.95), teamHex));
-  parts.push(paint(T(new THREE.BoxGeometry(0.8, 0.8, 0.1), 0, 0.4, L / 2 + 0.2), 0x4A2E1A));
-  // flag
-  parts.push(paint(T(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 4), -0.95, 3.6, -0.95), 0x5B3B22));
-  parts.push(paint(T(new THREE.BoxGeometry(0.9, 0.5, 0.04), -0.5, 4.4, -0.95), teamHex));
+  // corner shrines (small meru)
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    B(0.55, 1.3, 0.55, x * L / 2, 0.65, z * L / 2, brick, 0.05);
+    B(0.66, 0.1, 0.66, x * L / 2, 1.33, z * L / 2, cap);
+    const r = new THREE.CylinderGeometry(0.05, 0.5, 0.45, 4); r.rotateY(Math.PI / 4); r.translate(x * L / 2, 1.6, z * L / 2); parts.push(paint(r, ijuk));
+  }
+  // central meru tower: brick base + tiered ijuk roofs
+  B(1.2, 0.5, 1.2, -0.3, 0.25, -0.35, brick, 0.05); B(1.3, 0.08, 1.3, -0.3, 0.52, -0.35, cap);
+  B(0.8, 0.8, 0.8, -0.3, 0.96, -0.35, 0x8A5530);
+  for (let i = 0; i < 4; i++) { const w = 1.25 - i * 0.24; const r = new THREE.CylinderGeometry(w * 0.55, w, 0.28, 4); r.rotateY(Math.PI / 4); r.translate(-0.3, 1.5 + i * 0.42, -0.35); parts.push(paint(r, ijuk, 0.05)); if (i < 3) B(0.3, 0.14, 0.3, -0.3, 1.71 + i * 0.42, -0.35, 0x6E4325); }
+  parts.push(paint(T(new THREE.ConeGeometry(0.08, 0.35, 4), -0.3, 3.3, -0.35), 0xD4A63A));
+  // team banners (umbul-umbul) on tall bamboo poles at the gate
+  for (const sx of [-1, 1]) {
+    parts.push(paint(T(new THREE.CylinderGeometry(0.035, 0.04, 2.6, 5), sx * 0.95, 1.3, L / 2 + 0.25), 0xC9B26B));
+    const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute([0, 2.55, 0, 0, 1.55, 0, 0.35, 2.3, 0, 0, 1.55, 0, 0.35, 1.5, 0, 0.35, 2.3, 0], 3));
+    f.translate(sx * 0.95 + 0.04, 0, L / 2 + 0.25); parts.push(paint(f, teamHex));
+  }
   return merge(parts);
 }
 

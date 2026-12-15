@@ -220,12 +220,23 @@ export function terrainColor(x, z, h, ny, out, hexToLin) {
   const mx = Math.abs(x - AXIS);
   const nv = N2.fbm(mx * 0.09, z * 0.09, 3);
   const nf = N2.n2(x * 0.6, z * 0.6);
-  let col = natural(ox(x), oz(z), h, slope, nv), jitter = 0.025;
+  let col = natural(ox(x), oz(z), h, slope, nv), jitter = 0.05;
   const tt = worldToTile(x, z);
   if (tt && h > -0.3) {
     const [c, r] = tt; const t = MAP[r][c];
-    if (t === 'K' && slope < 0.4 && h > 0.6) col = nv > 0.15 ? PAL.dryD : PAL.dry;
-    if (t === 'A' && slope < 0.45 && h > 0.6) col = 0x4E9C3E;
+    const lx = (x - (X0 + c * TILE + TILE / 2)) / TILE, lz = (z - (Z0 + r * TILE + TILE / 2)) / TILE;
+    if (t === 'D' && Math.abs(lx) < 0.36 && Math.abs(lz) < 0.36) col = PAL.village;
+    if (t === 'F' && Math.abs(lx) < 0.4 && Math.abs(lz) < 0.4) { col = PAL.fort; jitter = 0.03; }
+    if (t === 'K' && slope < 0.4 && h > 0.6) col = nv > 0.1 ? PAL.dryD : (nv > -0.2 ? PAL.dry : 0xB88C52);
+    if (t === 'A' && slope < 0.45 && h > 0.6) col = nv > 0 ? 0x4E9C3E : 0x469237;
+    if (t === 'R' || t === 'B' || t === 'F' || t === 'D') {
+      const rd = (q) => q === 'R' || q === 'B' || q === 'F' || q === 'D';
+      const W = rd(tileAt(c - 1, r)), E = rd(tileAt(c + 1, r)), Nn = rd(tileAt(c, r - 1)), Ss = rd(tileAt(c, r + 1));
+      const w = 0.2;
+      const onH = Math.abs(lz) < w && ((lx <= 0 && W) || (lx >= 0 && E) || Math.abs(lx) < w);
+      const onV = Math.abs(lx) < w && ((lz <= 0 && Nn) || (lz >= 0 && Ss) || Math.abs(lz) < w);
+      if ((onH || onV) && slope < 0.5 && t !== 'F') { col = PAL.road; jitter = 0.03; }
+    }
   }
   const glow = lavaGlow(ox(x), oz(z), h);
   hexToLin(col, out);
@@ -259,7 +270,7 @@ function natural(x, z, h, slope, nv) {
   }
   if (slope > 0.42) return dm < 13 * HS ? 0x7E9A45 : (nv > 0 ? 0x6F8F3E : 0x6F665B);
   if (dm < 11 * HS && h > 5) return nv > 0.1 ? PAL.grassM : PAL.grassD;
-  if (nv > 0.55) return PAL.dry;
+  if (nv > 0.4) return PAL.dry;
   if (h > 3.5) return nv > 0 ? PAL.grassD : 0x47943C;
   if (nv > 0.05) return PAL.grassM;
   if (nv < -0.3) return PAL.grassD;

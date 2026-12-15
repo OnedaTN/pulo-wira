@@ -112,27 +112,26 @@ W.classify();
 const HG = W.heightGrid();
 const { x0: GX0, z0: GZ0, cell: GC, nx: GNX, nz: GNZ } = W.GRID;
 function buildTerrain() {
-  // smooth-shaded, indexed heightfield with per-vertex colour: soft diorama look instead of faceted
-  const w = GNX + 1, n = w * (GNZ + 1);
-  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), glow = new Float32Array(n);
-  const cc = new THREE.Color(), tmp = [0, 0, 0];
+  const cells = GNX * GNZ;
+  const pos = new Float32Array(cells * 18), col = new Float32Array(cells * 18), glow = new Float32Array(cells * 6);
+  const w = GNX + 1, tmp = [0, 0, 0], cc = new THREE.Color();
   const hexToLin = (hex, out) => { cc.setHex(hex); out[0] = cc.r; out[1] = cc.g; out[2] = cc.b; };
-  const H = (i, j) => HG[Math.min(GNZ, Math.max(0, j)) * w + Math.min(GNX, Math.max(0, i))];
-  for (let j = 0; j <= GNZ; j++) for (let i = 0; i <= GNX; i++) {
-    const k = j * w + i, x = GX0 + i * GC, z = GZ0 + j * GC, h = HG[k];
-    const nx = H(i - 1, j) - H(i + 1, j), nz = H(i, j - 1) - H(i, j + 1), ny = 2 * GC;
-    const nyN = ny / Math.hypot(nx, ny, nz);
-    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
-    glow[k] = W.terrainColor(x, z, h, nyN, tmp, hexToLin);
-    col[k * 3] = tmp[0]; col[k * 3 + 1] = tmp[1]; col[k * 3 + 2] = tmp[2];
-  }
-  const idx = new Uint32Array(GNX * GNZ * 6); let p = 0;
+  const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  let p = 0, g = 0;
+  const tri = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+    va.set(ax, ay, az); vb.set(bx, by, bz); vc.set(cx, cy, cz);
+    e1.subVectors(vb, va); e2.subVectors(vc, va); e1.cross(e2).normalize();
+    const gl = W.terrainColor((ax + bx + cx) / 3, (az + bz + cz) / 3, (ay + by + cy) / 3, Math.abs(e1.y), tmp, hexToLin);
+    for (let k = 0; k < 3; k++) { col[p + k * 3] = tmp[0]; col[p + k * 3 + 1] = tmp[1]; col[p + k * 3 + 2] = tmp[2]; glow[g + k] = gl; }
+    pos.set([ax, ay, az, bx, by, bz, cx, cy, cz], p); p += 9; g += 3;
+  };
   for (let j = 0; j < GNZ; j++) for (let i = 0; i < GNX; i++) {
-    const a = j * w + i, b = a + 1, c = a + w, d = c + 1;
-    idx[p++] = a; idx[p++] = c; idx[p++] = b; idx[p++] = b; idx[p++] = c; idx[p++] = d;
+    const x = GX0 + i * GC, z = GZ0 + j * GC;
+    const a = HG[j * w + i], b = HG[j * w + i + 1], c = HG[(j + 1) * w + i], d = HG[(j + 1) * w + i + 1];
+    tri(x, a, z, x, c, z + GC, x + GC, b, z);
+    tri(x + GC, b, z, x, c, z + GC, x + GC, d, z + GC);
   }
   const geo = new THREE.BufferGeometry();
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
@@ -170,15 +169,13 @@ const GRID_GLSL = `
     vec2 g = (wp.xz - uGridOrigin) / uTile;
     vec2 uv = clamp(g / uDims, vec2(0.5) / uDims, vec2(1.0) - vec2(0.5) / uDims);
     float v = texture2D(uFogTex, uv).r;
-    float outside = step(g.x, -1.5) + step(g.y, -1.5) + step(uDims.x + 1.5, g.x) + step(uDims.y + 1.5, g.y);
-    if (outside > 0.0) return col;
+    // beyond the board the fog continues over the open sea (fades out what is explored at the edge)
+    vec2 o = max(max(-g, g - uDims), vec2(0.0)); v *= 1.0 - smoothstep(0.0, 4.0, length(o));
     float n = fnoise(wp.xz * 0.06 + vec2(uTime * 0.03, uTime * 0.02)) * 0.65 + fnoise(wp.xz * 0.17 - uTime * 0.025) * 0.35;
     float unexp = 1.0 - smoothstep(0.18 + n * 0.12, 0.42 + n * 0.12, v);
     float dim = 1.0 - smoothstep(0.62, 0.92, v);
     float lum = dot(col, vec3(0.3, 0.59, 0.11));
     col = mix(col, mix(col, vec3(lum), 0.55) * 0.62, dim);
-    float edgeD = min(min(g.x, g.y), min(uDims.x - g.x, uDims.y - g.y));
-    unexp *= smoothstep(-1.5, 2.5, edgeD);
     vec3 cloud = mix(vec3(0.16, 0.18, 0.26), vec3(0.36, 0.35, 0.42), n);
     return mix(col, cloud + col * 0.08, unexp * 0.93);
   }
@@ -196,7 +193,7 @@ const GRID_GLSL = `
     float pulse = 0.85 + 0.15 * sin(uTime * 3.0);
     // roads and plazas drawn per pixel: crisp and smooth at any zoom
     vec4 rt = texture2D(uRoadTex, (floor(g) + 0.5) / uDims);
-    if (rt.a > 0.5 && onWater < 0.5) {
+    if (false && rt.a > 0.5 && onWater < 0.5) {
       vec2 l = fract(g) - 0.5; float mk = floor(rt.r * 15.0 + 0.5);
       float wR = 0.17, aa = fw.x * 1.2;
       float dW = mod(mk, 2.0), dE = mod(floor(mk / 2.0), 2.0), dN = mod(floor(mk / 4.0), 2.0), dS = mod(floor(mk / 8.0), 2.0);
@@ -228,7 +225,7 @@ const GRID_GLSL = `
     base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.13, 0.07, onWater) * uGridOn);
     return base;
   }`;
-const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: false, roughness: 0.95, metalness: 0 });
+const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
 terrainMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, gridU);
   sh.vertexShader = sh.vertexShader
@@ -339,13 +336,12 @@ const put = (list, x, z, s, extra = {}) => list.push({ x, y: W.heightAt(x, z) - 
 const TS = W.TILE / 6;
 const EDGE = [[-1.95, -1.95], [0, -2.1], [1.95, -1.95], [2.1, 0], [1.95, 1.95], [0, 2.1], [-1.95, 1.95], [-2.1, 0]].map(([a, b]) => [a * TS, b * TS]);
 const CORNER = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(([a, b]) => [a * TS * 2.05, b * TS * 2.05]);
-const TREE_S = 2.1; // trees stand taller than a soldier (~2.3)
+const TREE_S = 1.6; // trees stand taller than a soldier (~2.3)
 const jitter = () => (R() - 0.5) * 0.6 * TS;
 const nearVillage = new Set();
 for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) nearVillage.add((c + dc) + ',' + (r + dr));
 for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
   const t = W.tileAt(c, r); const [cx, cz] = W.tileCenter(c, r);
-  if (nearVillage.has(c + ',' + r) && 'SAK'.includes(t)) continue;
   const dv = Math.hypot(cx - W.VOLCANO[0], cz - W.VOLCANO[1]);
   const dm = Math.hypot(cx - W.MESA[0], cz - W.MESA[1]);
   if (t === 'A') {
@@ -375,35 +371,30 @@ for (let k = 0; k < 6000; k++) {
   if (h < -0.3 && h > -2.5 && R() < 0.03) rocks[k % 3].push({ x, y: h + 0.15, z, ry: R() * 6, s: 0.5 + R() * 0.8, tint: 0.8 + R() * 0.2 });
 }
 instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true);
-const softMat = fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+const softMat = propMat;
 instanced(P.treeGeo(0), trees[0], softMat, true); instanced(P.treeGeo(1), trees[1], softMat, true);
 instanced(P.pineGeo(), pines, propMat, true); instanced(P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
 // village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
 const fences = [], lamps = [], pots = [];
 const yAt = (x, z) => W.heightAt(x, z) - 0.04;
-const addHouse = (x, z, ry, k, s = 0.92) => houses[k].push({ x, y: Math.min(yAt(x - 1, z), yAt(x + 1, z), yAt(x, z)), z, ry, s });
+// footprint of houseGeo at scale 1: x -1.28..1.28, z -1.28 (back eave)..1.42 (steps) -> shift so it sits centred in its tile
+const addHouse = (x, z, ry, k, s = 0.92) => { const sh = 0.07 * s; x -= Math.sin(ry) * sh; z -= Math.cos(ry) * sh; houses[k].push({ x, y: Math.min(yAt(x - 1, z), yAt(x + 1, z), yAt(x, z - 1), yAt(x, z + 1)), z, ry, s }); };
 const faceTo = (dx, dz) => Math.atan2(dx, dz);
 for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c, r) === 'D') {
   const [cx, cz] = W.tileCenter(c, r);
   const road = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dc, dr]) => 'RBFD'.includes(W.tileAt(c + dc, r + dr) || '-'));
   const [fx, fz] = road[0] || [0, 1];
   // main house sits on the side away from the first road, door facing the plaza
-  addHouse(cx - fx * 0.75, cz - fz * 0.75, faceTo(fx, fz), (c + r) % 2, 1.15);
-  lamps.push({ x: cx + fz * 1.25 + fx * 0.9, y: yAt(cx, cz), z: cz + fx * 1.25 + fz * 0.9, ry: 0, s: 1.0 });
-  pots.push({ x: cx - fz * 1.0, y: yAt(cx, cz), z: cz - fx * 1.0, ry: R() * 6, s: 1 });
-  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    const t = W.tileAt(c + dc, r + dr); if (!t || !'SAK'.includes(t)) continue;
-    const [nx, nz] = W.tileCenter(c + dc, r + dr);
-    addHouse(nx + dc * 0.1, nz + dr * 0.1, faceTo(-dc, -dr), (c + r + dc + 3 * dr + 2) % 2, 1.3);
-    // fence along the outer edge and a lamp at the front corner
-    fences.push({ x: nx + dc * 1.4, y: yAt(nx + dc * 1.4, nz + dr * 1.4), z: nz + dr * 1.4, ry: dc ? Math.PI / 2 : 0, s: 1.15 });
-    lamps.push({ x: nx - dc * 1.25 + dr * 1.3, y: yAt(nx, nz), z: nz - dr * 1.25 + dc * 1.3, ry: 0, s: 1.0 });
-    put(palms[1], nx + dr * 1.25 + dc * 0.8, nz + dc * 1.25 + dr * 0.8, 1.4);
-    put(bushes, nx - dr * 1.2, nz - dc * 1.2, 0.8);
-  }
+  addHouse(cx - fx * 0.25, cz - fz * 0.25, faceTo(fx, fz), (c + r) % 2, 1.0);
+  lamps.push({ x: cx + fz * 1.15 + fx * 1.15, y: yAt(cx, cz), z: cz + fx * 1.15 + fz * 1.15, ry: 0, s: 1.0 });
+  pots.push({ x: cx - fz * 1.15 + fx * 1.0, y: yAt(cx, cz), z: cz - fx * 1.15 + fz * 1.0, ry: R() * 6, s: 1 });
+  // bamboo fence along the edges that do not lead to a road
+  for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!road.some(([a, b]) => a === dc && b === dr))
+    fences.push({ x: cx + dc * 1.38, y: yAt(cx + dc * 1.38, cz + dr * 1.38), z: cz + dr * 1.38, ry: dc ? Math.PI / 2 : 0, s: 1.1 });
+  pots.push({ x: cx + fz * 0.9 + fx * 1.0, y: yAt(cx, cz), z: cz + fx * 0.9 + fz * 1.0, ry: R() * 6, s: 0.9 });
 }
-instanced(P.houseGeo(0xD9533B, 0xD9A66B), houses[0]); instanced(P.houseGeo(0x2F6F73, 0xE0B07A), houses[1]);
+instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]);
 instanced(P.fenceGeo(2.4), fences); instanced(P.lampGeo(), lamps); instanced(P.potGeo(), pots);
 
 // candi: terrace summit (west) and mesa top (east) — landmarks at tile corners
@@ -431,7 +422,7 @@ for (const m of candiList) for (const s of [-1, 1]) {
 for (const team of ['blue', 'red']) {
   const [c, r] = W.FORTS[team]; const [x, z] = W.tileCenter(c, r);
   const m = new THREE.Mesh(P.fortGeo(team === 'blue' ? 0x2F7DF0 : 0xE04B3F), propMat);
-  m.scale.setScalar(0.72); m.position.set(x, W.heightAt(x, z) - 0.05, z); m.rotation.y = team === 'blue' ? 0 : Math.PI / 2;
+  m.scale.setScalar(0.86); m.position.set(x, W.heightAt(x, z) - 0.05, z); m.rotation.y = team === 'blue' ? Math.PI / 2 : -Math.PI / 2;
   m.castShadow = m.receiveShadow = true; scene.add(m);
 }
 // bridges
