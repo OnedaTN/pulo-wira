@@ -387,3 +387,19 @@ export function serpentGeo() {
   for (let i = 0; i < 4; i++) { const f = new THREE.ConeGeometry(0.16, 0.6, 4); f.rotateZ(0.6); f.translate(2.5 - i * 0.35, 3.45 - i * 0.45, 0); parts.push(paint(f, 0x9FE0C8)); }
   const g = merge(parts); g.rotateY(-Math.PI / 2); return g;
 }
+
+// rounded variants for the "halus" style
+export function treeGeoSmooth(variant = 0) {
+  const parts = [];
+  parts.push(paint(T(new THREE.CylinderGeometry(0.13, 0.2, 1.5, 7), 0, 0.75, 0), 0x8A5A36));
+  const greens = variant === 0 ? [0x6CBF4A, 0x7ACB52, 0x5FB043] : [0x4FA54A, 0x5DB352, 0x46984A];
+  const blobs = variant === 0 ? [[0, 2.15, 0, 1.2], [0.7, 1.8, 0.35, 0.8], [-0.6, 1.85, -0.25, 0.85]] : [[0, 2.3, 0, 1.15], [0.1, 3.0, 0.05, 0.75]];
+  blobs.forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, greens[i % 3], 0.92)));
+  if (variant === 0) for (const [x, y, z] of [[0.75, 2.3, 0.85], [-0.9, 2.0, 0.6], [0.35, 1.6, 1.05], [-0.4, 2.9, 0.5], [1.05, 1.75, -0.3]]) parts.push(blob(0.13, x, y, z, 0xF08A3A));
+  return merge(parts, true);
+}
+export function bushGeoSmooth() {
+  const parts = [];
+  [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) => parts.push(blob(r, x, y, z, [0x6CBF4A, 0x7ACB52, 0x5DB04B][i], 0.85)));
+  return merge(parts, true);
+}

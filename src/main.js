@@ -13,6 +13,16 @@ import { initGame } from './game.js';
 const PW = (window.PW = {});
 const R = rng(20261215);
 const params = new URLSearchParams(location.search);
+// map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
+const STYLES = ['lowpoly', 'kartun', 'halus', 'miniatur'];
+let STYLE = params.get('style') || (() => { try { return localStorage.getItem('pw_style'); } catch (e) { return null; } })() || 'lowpoly';
+if (!STYLES.includes(STYLE)) STYLE = 'lowpoly';
+const TOON_GLSL = STYLE === 'kartun' ? `
+  { float dl = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+    float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
+    float sh = dl / al;
+    if (sh > 0.04) { float q = sh < 0.7 ? 0.45 : sh < 2.0 ? 1.45 : 2.6; reflectedLight.directDiffuse *= q / sh; } }` : '';
+const SMOOTH = STYLE === 'halus';
 const isMobile = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 let quality = isMobile ? 1 : 2;
 
@@ -136,6 +146,11 @@ function buildTerrain() {
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('glow', new THREE.BufferAttribute(glow, 1));
   geo.computeVertexNormals();
+  if (SMOOTH) { // average face normals of shared corners -> soft rolling hills
+    const nrm = geo.attributes.normal.array, acc = new Map(), key = (i) => Math.round(pos[i] * 50) + ',' + Math.round(pos[i + 2] * 50);
+    for (let i = 0; i < pos.length; i += 3) { const k = key(i); let v = acc.get(k); if (!v) acc.set(k, (v = [0, 0, 0])); v[0] += nrm[i]; v[1] += nrm[i + 1]; v[2] += nrm[i + 2]; }
+    for (let i = 0; i < pos.length; i += 3) { const v = acc.get(key(i)); const l = Math.hypot(v[0], v[1], v[2]) || 1; nrm[i] = v[0] / l; nrm[i + 1] = v[1] / l; nrm[i + 2] = v[2] / l; }
+  }
   return geo;
 }
 // road / plaza map for the shader: r = road links (W1 E2 N4 S8)/15, g = 1 village, 0.5 fort
@@ -225,7 +240,7 @@ const GRID_GLSL = `
     base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.13, 0.07, onWater) * uGridOn);
     return base;
   }`;
-const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92, metalness: 0 });
+const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !SMOOTH, roughness: 0.92, metalness: 0 });
 terrainMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, gridU);
   sh.vertexShader = sh.vertexShader
@@ -235,6 +250,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
     .replace('#include <color_fragment>', '#include <color_fragment>\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
+    .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
 };
 const terrain = new THREE.Mesh(buildTerrain(), terrainMat);
@@ -305,7 +321,7 @@ scene.add(terrain);
 }
 
 // ---------------------------------------------------------------- props per tile
-const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !SMOOTH, roughness: 0.85 });
 const propMatDS = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.8, side: THREE.DoubleSide });
 function fogPatch(mat) {
   mat.onBeforeCompile = (sh) => {
@@ -313,11 +329,15 @@ function fogPatch(mat) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nfw = instanceMatrix * fw;\n#endif\nvFW = (modelMatrix * fw).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;\n' + GRID_GLSL)
-      .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
+      .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>')
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL);
   };
   return mat;
 }
 [propMat, propMatDS].forEach(fogPatch);
+// ink outline for the "kartun" style: inverted hull pushed along the normal
+const outlineMat = fogPatch(new THREE.MeshBasicMaterial({ color: 0x1d1712, side: THREE.BackSide }));
+{ const base = outlineMat.onBeforeCompile; outlineMat.onBeforeCompile = (sh) => { base(sh); sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * 0.075;'); }; }
 const tallByTile = new Map(); // "c,r" -> [{ m, i, mat }]
 function instanced(geo, list, mat = propMat, tall = false) {
   if (!list.length) return null;
@@ -329,7 +349,9 @@ function instanced(geo, list, mat = propMat, tall = false) {
     o.updateMatrix(); m.setMatrixAt(i, o.matrix);
     if (tall) { const tt = W.worldToTile(it.x, it.z); if (tt) { const k = tt[0] + ',' + tt[1]; if (!tallByTile.has(k)) tallByTile.set(k, []); tallByTile.get(k).push({ m, i, mat: o.matrix.clone() }); } } const v = it.tint ?? 1; m.setColorAt(i, c.setRGB(v, v, v));
   });
-  m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
+  m.castShadow = true; m.receiveShadow = true; scene.add(m);
+  if (STYLE === 'kartun') { const om = new THREE.InstancedMesh(geo, outlineMat, list.length); om.instanceMatrix = m.instanceMatrix; om.frustumCulled = false; scene.add(om); }
+  return m;
 }
 const palms = [[], []], trees = [[], []], pines = [], bushes = [], rocks = [[], [], []], houses = [[], []];
 const put = (list, x, z, s, extra = {}) => list.push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: s * 0.62, tint: 0.88 + R() * 0.24, ...extra });
@@ -371,9 +393,10 @@ for (let k = 0; k < 6000; k++) {
   if (h < -0.3 && h > -2.5 && R() < 0.03) rocks[k % 3].push({ x, y: h + 0.15, z, ry: R() * 6, s: 0.5 + R() * 0.8, tint: 0.8 + R() * 0.2 });
 }
 instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true);
-const softMat = propMat;
-instanced(P.treeGeo(0), trees[0], softMat, true); instanced(P.treeGeo(1), trees[1], softMat, true);
-instanced(P.pineGeo(), pines, propMat, true); instanced(P.bushGeo(), bushes, softMat);
+const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })) : propMat;
+const TG = SMOOTH ? P.treeGeoSmooth : P.treeGeo;
+instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true);
+instanced(P.pineGeo(), pines, propMat, true); instanced(SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
 rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l));
 // village blocks: one rumah panggung on the village tile, more houses, fences, lamps and pots on its free neighbours
 const fences = [], lamps = [], pots = [];
@@ -506,6 +529,26 @@ $('btn-home').onclick = () => game.flyTo(homeView());
 $('btn-q').onclick = (e) => { quality = quality === 2 ? 1 : 2; applyQuality(); e.currentTarget.textContent = quality === 2 ? 'HD' : 'Hemat'; };
 
 setTime('sore');
+// per-style grading on the canvas + tilt-shift for the miniature look
+{
+  const cv = renderer.domElement;
+  const grade = { lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  cv.style.filter = grade;
+  if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
+  if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
+  if (STYLE === 'miniatur') {
+    for (const side of ['top', 'bottom']) {
+      const d = document.createElement('div');
+      d.style.cssText = `position:fixed;left:0;right:0;${side}:0;height:40%;pointer-events:none;z-index:1;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);` +
+        `mask-image:linear-gradient(to ${side === 'top' ? 'bottom' : 'top'},#000,transparent);-webkit-mask-image:linear-gradient(to ${side === 'top' ? 'bottom' : 'top'},#000,transparent);`;
+      document.getElementById('app').appendChild(d);
+    }
+    const v = document.createElement('div'); v.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 55%,rgba(30,15,5,.45))'; document.getElementById('app').appendChild(v);
+  }
+  const NAMES = { lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur' };
+  const b = document.getElementById('btn-style');
+  if (b) { b.textContent = 'Gaya: ' + NAMES[STYLE]; b.onclick = () => { const n = STYLES[(STYLES.indexOf(STYLE) + 1) % STYLES.length]; try { localStorage.setItem('pw_style', n); } catch (e) {} const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
+}
 applyQuality(); frameDefault();
 if (params.get('cam')) { const [x, y, z, tx, ty, tz] = params.get('cam').split(',').map(Number); controls.target.set(tx, ty, tz); camera.position.set(x, y, z); controls.update(); }
 
