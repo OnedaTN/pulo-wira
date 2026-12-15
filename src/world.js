@@ -125,10 +125,10 @@ export function rawHeight(xw, zw) {
   }
   if (FLAT) { // central inland sea, open to the ocean through the north and south straits, so boats can sail
     const [scx, scz] = tileCenter(MID, FOLD_R);
-    const ds = Math.hypot((xw0 - scx) / (5.6 * TILE), (zw0 - scz) / (4.6 * TILE)) + 0.06 * N.fbm(Math.abs(xw0 - scx) * 0.12, Math.abs(zw0 - scz) * 0.12, 2);
+    const ds = Math.hypot((xw0 - scx) / (4.4 * TILE), (zw0 - scz) / (3.6 * TILE)) + 0.06 * N.fbm(Math.abs(xw0 - scx) * 0.12, Math.abs(zw0 - scz) * 0.12, 2);
     if (ds < 1.15) h = mix(h, -3.2, sstep(1.15, 0.85, ds));
     const dx = Math.abs(xw0 - scx) / TILE, dz = Math.abs(zw0 - scz) / TILE; // straits to the open sea
-    if (dz > 3.5 && dz < 12 && dx < 3) h = mix(h, -3, sstep(3, 2.2, dx + 0.3 * N.fbm(dz * 0.4, dx * 0.4, 2)));
+    if (dz > 2 && dz < 12 && dx < 2) h = mix(h, -3, sstep(2, 1.3, dx + 0.25 * N.fbm(dz * 0.4, dx * 0.4, 2)));
   }
   const wi = tileField(xw, zw, isRiver);
   if (wi > 0) h = mix(h, Math.min(h, -1.5), sstep(0.42, 0.72, wi));
