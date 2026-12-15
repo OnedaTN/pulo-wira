@@ -14,7 +14,7 @@ const PW = (window.PW = {});
 const R = rng(20261215);
 const params = new URLSearchParams(location.search);
 // map art styles the player can pick: lowpoly (default), kartun, halus, miniatur
-const STYLES = ['lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria'];
+const STYLES = ['lowpoly', 'kartun', 'halus', 'miniatur', 'blok', 'ceria', 'voxel'];
 let STYLE = params.get('style') || (() => { try { return localStorage.getItem('pw_style'); } catch (e) { return null; } })() || 'lowpoly';
 if (!STYLES.includes(STYLE)) STYLE = 'lowpoly';
 const TOON_GLSL = STYLE === 'kartun' ? `
@@ -22,7 +22,8 @@ const TOON_GLSL = STYLE === 'kartun' ? `
     float al = max(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)), 1e-3);
     float sh = dl / al;
     if (sh > 0.04) { float q = sh < 0.7 ? 0.45 : sh < 2.0 ? 1.45 : 2.6; reflectedLight.directDiffuse *= q / sh; } }` : '';
-const SMOOTH = STYLE === 'halus' || STYLE === 'ceria', GLOSSY = STYLE === 'ceria', BLOCKY = STYLE === 'blok';
+const SMOOTH = STYLE === 'halus' || STYLE === 'ceria', GLOSSY = STYLE === 'ceria', VOXEL = STYLE === 'voxel', BLOCKY = STYLE === 'blok' || VOXEL;
+const PIX = (v) => VOXEL ? `\n{ vec3 pq = floor(${v} * 6.0 + 0.001); float pn = fract(sin(dot(pq, vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.84 + 0.3 * pn; }` : '';
 const isMobile = matchMedia('(pointer:coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 let quality = isMobile ? 1 : 2;
 
@@ -122,7 +123,7 @@ W.classify();
 const HG = W.heightGrid();
 const { x0: GX0, z0: GZ0, cell: GC, nx: GNX, nz: GNZ } = W.GRID;
 function buildTerrainBlocks() { // toy-brick look: terraced square columns with plastic sides
-  const B = 2, Q = 0.5, w = GNX + 1, nbx = Math.floor(GNX / B), nbz = Math.floor(GNZ / B);
+  const B = 2, Q = VOXEL ? 2 * GC : 0.5, w = GNX + 1, nbx = Math.floor(GNX / B), nbz = Math.floor(GNZ / B);
   const pos = [], col = [], glow = [], tmp = [0, 0, 0], cc = new THREE.Color();
   const hexToLin = (hex, out) => { cc.setHex(hex); out[0] = cc.r; out[1] = cc.g; out[2] = cc.b; };
   const H = new Float32Array(nbx * nbz), C = new Float32Array(nbx * nbz * 3), G = new Float32Array(nbx * nbz);
@@ -139,7 +140,7 @@ function buildTerrainBlocks() { // toy-brick look: terraced square columns with 
   for (let bj = 0; bj < nbz; bj++) for (let bi = 0; bi < nbx; bi++) {
     const k = bj * nbx + bi, x = GX0 + bi * S, z = GZ0 + bj * S, h = H[k], r = C[k * 3], g = C[k * 3 + 1], b = C[k * 3 + 2];
     // top, with a light checker so the bricks read
-    const ck = (bi + bj) & 1 ? 1.0 : 0.94;
+    const ck = VOXEL ? 1.0 : (bi + bj) & 1 ? 1.0 : 0.94;
     quad([x, h, z], [x, h, z + S], [x + S, h, z + S], [x + S, h, z], r * ck, g * ck, b * ck, G[k]);
     // walls toward +x and +z neighbours (and their mirror when the neighbour is higher)
     for (const [di, dj] of [[1, 0], [0, 1]]) {
@@ -285,7 +286,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz; vGlow = glow;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
-    .replace('#include <color_fragment>', '#include <color_fragment>\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
+    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);')
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
@@ -367,7 +368,8 @@ function fogPatch(mat) {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fw = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\nfw = instanceMatrix * fw;\n#endif\nvFW = (modelMatrix * fw).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW;\n' + GRID_GLSL)
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>')
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL);
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
+      .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vFW'));
   };
   return mat;
 }
@@ -569,12 +571,13 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
   if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
   if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
-  if (BLOCKY) { hemi.intensity *= 1.6; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.38; m.metalness = 0; }); }
+  if (VOXEL) { hemi.intensity *= 1.5; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.95; }); }
+  else if (BLOCKY) { hemi.intensity *= 1.6; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.38; m.metalness = 0; }); }
   if (STYLE === 'miniatur') {
     for (const side of ['top', 'bottom']) {
       const d = document.createElement('div');
@@ -584,7 +587,7 @@ setTime('sore');
     }
     const v = document.createElement('div'); v.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 55%,rgba(30,15,5,.45))'; document.getElementById('app').appendChild(v);
   }
-  const NAMES = { lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria' };
+  const NAMES = { lowpoly: 'Lowpoly', kartun: 'Kartun', halus: 'Halus', miniatur: 'Miniatur', blok: 'Blok', ceria: 'Ceria', voxel: 'Voxel' };
   const b = document.getElementById('btn-style');
   if (b) { b.textContent = 'Gaya: ' + NAMES[STYLE]; b.onclick = () => { const n = STYLES[(STYLES.indexOf(STYLE) + 1) % STYLES.length]; try { localStorage.setItem('pw_style', n); } catch (e) {} const u = new URL(location.href); u.searchParams.set('style', n); location.href = u.toString(); }; }
 }
