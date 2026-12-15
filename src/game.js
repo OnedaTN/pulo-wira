@@ -1,0 +1,585 @@
+// Pulo Wira — units, rules preview, battle animation, simple AI.
+import SPR from './sprites.js';
+import { TYPES, HEROES, TERRAIN } from './data.js';
+import * as P from './props.js';
+
+export function initGame(ctx) {
+  const { THREE, scene, camera, controls, terrain, tileTex, gridU, W, params } = ctx;
+  const $ = (id) => document.getElementById(id);
+  const loader = new THREE.TextureLoader();
+  const tex = {};
+  for (const [k, v] of Object.entries(SPR)) { const t = loader.load(v.src); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; tex[k] = t; }
+
+  // ------------------------------------------------------------ tweens / timing
+  const tweens = [];
+  let skipping = false;
+  let speed = 1; // seconds multiplier during a battle
+  const tween = (dur, fn) => new Promise((res) => { if (skipping || dur <= 0) { fn(1); res(); return; } tweens.push({ t: 0, dur, fn, res }); });
+  const wait = (s) => tween(s * speed, () => {});
+  const ease = (k) => k * k * (3 - 2 * k);
+
+  // ------------------------------------------------------------ unit visuals
+  const units = [];
+  const HEIGHT = { hero: 2.7, unit: 2.3, kebo: 2.4, ketapel: 2.0, kapal: 2.6 };
+  const blobTex = ctx.smokeTex;
+  const ringGeo = {
+    blue: new THREE.TorusGeometry(0.95, 0.07, 4, 32).rotateX(Math.PI / 2),
+    red: new THREE.TorusGeometry(1.1, 0.07, 4, 3).rotateX(Math.PI / 2).rotateY(Math.PI / 2),
+    neutral: new THREE.TorusGeometry(1.15, 0.07, 4, 4).rotateX(Math.PI / 2),
+  };
+  const ringMat = { blue: new THREE.MeshBasicMaterial({ color: 0x5aa2ff }), red: new THREE.MeshBasicMaterial({ color: 0xff7a6e }), neutral: new THREE.MeshBasicMaterial({ color: 0xF5B83D }) };
+  const lordGeo = { naga: P.nagaGeo(), golem: P.golemGeo(), serpent: P.serpentGeo() };
+  const lordMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75 });
+
+  function hpCanvas(u) {
+    const cv = u.hpCv, g = cv.getContext('2d'); const f = Math.max(0, u.hpShown / u.maxHp);
+    g.clearRect(0, 0, 128, 20); g.fillStyle = 'rgba(15,20,30,.85)'; g.beginPath(); g.roundRect(0, 0, 128, 20, 6); g.fill();
+    g.fillStyle = f > 0.5 ? '#4CD964' : f > 0.25 ? '#F5C542' : '#E5432F'; g.beginPath(); g.roundRect(3, 3, 122 * f, 14, 4); g.fill();
+    u.hpTex.needsUpdate = true;
+  }
+  function makeUnit(type, team, c, r) {
+    const T = TYPES[type]; const g = new THREE.Group(); scene.add(g);
+    const u = { id: units.length, type, T, team, c, r, hp: T.hp, maxHp: T.hp, hpShown: T.hp, cd: [0, 0], acted: false, moved: false, g, dead: false, bob: Math.random() * 6 };
+    if (T.model) {
+      const m = new THREE.Mesh(lordGeo[T.model], lordMat.clone()); m.castShadow = true; m.scale.setScalar({ golem: 0.62, naga: 0.7, serpent: 0.78 }[T.model]);
+      u.vis = m; u.h = { golem: 2.8, naga: 2.5, serpent: 2.8 }[T.model]; u.baseScale = m.scale.x; g.add(m);
+    } else {
+      const s = SPR[T.sprite]; const h = T.hero ? HEIGHT.hero : (HEIGHT[type] || HEIGHT.unit); const w = h * s.w / s.h;
+      const geo = new THREE.PlaneGeometry(w, h); geo.translate(0, h / 2, 0);
+      const mat = new THREE.MeshBasicMaterial({ map: tex[T.sprite], alphaTest: 0.45, side: THREE.DoubleSide, color: new THREE.Color(1.12, 1.12, 1.12), transparent: false });
+      const m = new THREE.Mesh(geo, mat); u.vis = m; u.h = h; u.baseScale = 1; u.flip = team === 'red' ? -1 : 1; m.scale.x = u.flip; g.add(m);
+    }
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(0.85, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false }));
+    blob.position.y = 0.08; g.add(blob); u.blob = blob;
+    u.ring = null;
+    u.hpCv = document.createElement('canvas'); u.hpCv.width = 128; u.hpCv.height = 20;
+    u.hpTex = new THREE.CanvasTexture(u.hpCv); u.hpTex.colorSpace = THREE.SRGBColorSpace;
+    u.hpBar = new THREE.Sprite(new THREE.SpriteMaterial({ map: u.hpTex, depthTest: false, transparent: true }));
+    u.hpBar.scale.set(1.3, 0.21, 1); u.hpBar.renderOrder = 10; u.hpBar.position.y = u.h + 0.4; g.add(u.hpBar); hpCanvas(u);
+    placeAt(u, c, r); units.push(u); return u;
+  }
+  function groundY(c, r) { const [x, z] = W.tileCenter(c, r); const t = W.tileAt(c, r); const h = W.heightAt(x, z); return t === 'W' ? 0.05 : t === 'B' ? Math.max(h, 1.0) + 0.3 : h; }
+  function tilePos(c, r) { const [x, z] = W.tileCenter(c, r); return new THREE.Vector3(x, groundY(c, r), z); }
+  function placeAt(u, c, r) { u.c = c; u.r = r; u.g.position.copy(tilePos(c, r)); }
+  const unitAt = (c, r) => units.find((u) => !u.dead && u.c === c && u.r === r);
+  const isFly = (u) => !!u.T.fly;
+  const canStand = (u, t) => {
+    if (!t) return false;
+    if (u.T.boat || u.T.water) return t === 'W';
+    if (isFly(u)) return true;
+    return t !== 'W' && t !== 'G';
+  };
+  const cost = (u, t) => (isFly(u) ? 1 : (u.T.boat || u.T.water) ? (t === 'W' ? 1 : 99) : (TERRAIN[t]?.cost ?? 99));
+
+  // ------------------------------------------------------------ rules helpers
+  const dist = (a, b) => Math.abs(a.c - b.c) + Math.abs(a.r - b.r);
+  const classOf = (u) => ({ arjuna: 'pemanah', srikandi: 'pemanah' }[u.type] || u.type);
+  function rangeOf(u, c = u.c, r = u.r) {
+    let [mn, mxr] = u.T.range;
+    if ((u.type === 'pemanah' || u.type === 'ketapel' || u.type === 'arjuna') && W.tileAt(c, r) === 'H') mxr += 1;
+    return [mn, mxr];
+  }
+  function canHit(a, b, c = a.c, r = a.r) { const d = Math.abs(c - b.c) + Math.abs(r - b.r); const [mn, mxr] = rangeOf(a, c, r); return d >= mn && d <= mxr; }
+  function terrainDef(u) {
+    const t = W.tileAt(u.c, u.r); let d = TERRAIN[t]?.def ?? 0;
+    if (u.type === 'anoman' && t === 'A') d = 0.3;
+    if (t === 'P') d = u.type === 'garuda' ? 0.1 : isFly(u) || u.T.boat ? 0 : -0.1;
+    if (u.shield) d += 0.2;
+    return d;
+  }
+  function calc(att, def, skill) {
+    let atk = att.T.atk + (skill ? skill.bonus : 0);
+    if (att.type === 'anoman' && W.tileAt(att.c, att.r) === 'A') atk += 3;
+    const adv = att.T.adv.includes(classOf(def)) ? 1.25 : 1;
+    const crit = Math.random() < 0.1;
+    const raw = atk * adv * (crit ? 1.5 : 1) * (0.9 + Math.random() * 0.2) - def.T.def;
+    const dmg = Math.max(1, Math.round(raw * (1 - terrainDef(def))));
+    return { dmg, crit, adv: adv > 1, bad: def.T.adv.includes(classOf(att)) };
+  }
+
+  // ------------------------------------------------------------ highlight + selection
+  function paint(moves = [], targets = [], sel = null, info = []) {
+    const d = tileTex.image.data; d.fill(0);
+    for (const [c, r] of moves) d[(r * W.COLS + c) * 4] = 255;
+    for (const u of targets) d[(u.r * W.COLS + u.c) * 4 + 1] = 255;
+    if (sel) d[(sel.r * W.COLS + sel.c) * 4 + 2] = 255;
+    for (const [c, r] of info) d[(r * W.COLS + c) * 4 + 3] = 255;
+    tileTex.needsUpdate = true;
+  }
+  function reach(u) {
+    const key = (c, r) => c + ',' + r; const best = new Map([[key(u.c, u.r), u.T.move]]); const prev = new Map(); const q = [[u.c, u.r, u.T.move]];
+    while (q.length) {
+      const [c, r, m] = q.shift();
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = c + dc, nr = r + dr, t = W.tileAt(nc, nr); if (!t) continue;
+        const o = unitAt(nc, nr); if (o && o.team !== u.team && !isFly(u)) continue;
+        if (!isFly(u) && !canStand(u, t) && !(u.T.boat && t === 'W')) continue;
+        const left = m - cost(u, t); if (left < 0) continue;
+        if ((best.get(key(nc, nr)) ?? -1) >= left) continue;
+        best.set(key(nc, nr), left); prev.set(key(nc, nr), [c, r]);
+        const zoc = !isFly(u) && units.some((e) => !e.dead && e.team !== u.team && Math.abs(e.c - nc) + Math.abs(e.r - nr) === 1);
+        if (!zoc) q.push([nc, nr, left]);
+      }
+    }
+    best.delete(key(u.c, u.r));
+    const tiles = [...best.keys()].map((k) => k.split(',').map(Number)).filter(([c, r]) => !unitAt(c, r) && canStand(u, W.tileAt(c, r)));
+    return { tiles, prev };
+  }
+  const enemiesOf = (u) => units.filter((e) => !e.dead && e.team !== u.team);
+  const targetsFrom = (u) => enemiesOf(u).filter((e) => canHit(u, e));
+
+  // ------------------------------------------------------------ UI
+  let state = 'pick', sel = null, moveSet = [], action = 'atk', turn = 1, animMode = 'full', skipStreak = 0, seenTypes = new Set();
+  function setTop() { $('turninfo').textContent = `Giliran ${turn} · ${state === 'ai' ? 'Merah (AI)' : 'Biru'}`; }
+  function unitCard(u) {
+    const el = $('unitcard'); if (!u) { el.classList.remove('on'); return; }
+    const t = W.tileAt(u.c, u.r); const [mn, mx] = rangeOf(u);
+    const spr = u.T.sprite ? `<img src="${SPR[u.T.sprite].src}" alt="">` : '';
+    const td = terrainDef(u);
+    el.innerHTML = `${spr}<div><b>${u.T.name}</b><small>${u.team === 'blue' ? 'Pasukan biru' : u.team === 'red' ? 'Pasukan merah' : 'Lord netral'}</small>
+      <div class="bar"><i style="width:${(100 * u.hp) / u.maxHp}%"></i></div>
+      <p>HP ${u.hp}/${u.maxHp} · ATK ${u.T.atk} · DEF ${u.T.def} · Gerak ${u.T.move} · Jarak ${mn === mx ? mn : mn + '–' + mx}</p>
+      <p>${TERRAIN[t].name}${td ? ` (${td > 0 ? '+' : ''}${Math.round(td * 100)}% pertahanan)` : ''}</p></div>`;
+    el.classList.add('on');
+  }
+  function actionBar(u) {
+    const el = $('actions');
+    if (!u || u.team !== 'blue' || u.acted || state !== 'player') { el.innerHTML = ''; el.classList.remove('on'); return; }
+    const b = (id, label, sub, dis) => `<button data-a="${id}" class="${action === id ? 'sel' : ''}" ${dis ? 'disabled' : ''}>${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    el.innerHTML = b('atk', 'Serang', '') + u.T.skills.map((s, i) => b('s' + i, s.n, u.cd[i] ? `tunggu ${u.cd[i]}` : `+${s.bonus} · CD ${s.cd}`, u.cd[i] > 0)).join('') + b('wait', 'Tunggu', '');
+    el.classList.add('on');
+    el.querySelectorAll('button').forEach((btn) => (btn.onclick = (e) => {
+      e.stopPropagation(); const a = btn.dataset.a;
+      if (a === 'wait') { finish(u); return; }
+      action = a; actionBar(u); refreshSel();
+    }));
+  }
+  function refreshSel() {
+    if (!sel) { paint(); unitCard(null); actionBar(null); return; }
+    const tg = sel.team === 'blue' && !sel.acted ? targetsFrom(sel) : [];
+    paint(sel.team === 'blue' && !sel.moved && !sel.acted ? moveSet : [], tg, sel);
+    unitCard(sel); actionBar(sel);
+  }
+  function finish(u) { u.acted = true; u.vis.material.color?.setScalar(u.T.model ? 1 : 0.62); sel = null; refreshSel(); checkEnd(); }
+  function select(u) {
+    sel = u; action = 'atk';
+    moveSet = u.team === 'blue' && !u.moved && !u.acted && state === 'player' ? reach(u).tiles : [];
+    if (u.team !== 'blue') { const r = reach(u).tiles; paint(r, [], u); unitCard(u); actionBar(null); return; }
+    refreshSel();
+  }
+
+  // ------------------------------------------------------------ path preview (alur jalan)
+  const pathMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.95, depthTest: false });
+  const pathGroup = new THREE.Group(); pathGroup.renderOrder = 10; scene.add(pathGroup);
+  let pathKey = '';
+  function pathTo(u, c, r) {
+    const pr = reach(u).prev; const path = [[c, r]]; let cur = [c, r], guard = 0;
+    while (cur && !(cur[0] === u.c && cur[1] === u.r) && guard++ < 60) { cur = pr.get(cur[0] + ',' + cur[1]); if (cur) path.unshift(cur); }
+    return cur ? path : [[u.c, u.r], [c, r]];
+  }
+  function clearPath() { pathKey = ''; for (const m of [...pathGroup.children]) { pathGroup.remove(m); m.geometry.dispose(); } }
+  function showPath(u, c, r) {
+    const k = u.id + ':' + c + ',' + r; if (k === pathKey) return; clearPath(); pathKey = k;
+    const pts = (isFly(u) ? [[u.c, u.r], [c, r]] : pathTo(u, c, r)).map(([pc, pr]) => { const [x, z] = W.tileCenter(pc, pr); return new THREE.Vector3(x, groundY(pc, pr) + 0.25, z); });
+    const w = 0.32;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i]; const L = a.distanceTo(b);
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, L + w), pathMat);
+      seg.position.copy(a).add(b).multiplyScalar(0.5); seg.lookAt(b.x, seg.position.y + (b.y - a.y) * 0, b.z); seg.renderOrder = 10; pathGroup.add(seg);
+    }
+    for (let i = 0; i < pts.length - 1; i++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(w * 0.5, w * 0.5, 0.08, 10), pathMat); d.position.copy(pts[i]); d.renderOrder = 10; pathGroup.add(d); }
+    const end = pts[pts.length - 1];
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.13, 6, 24).rotateX(Math.PI / 2), pathMat); ring.position.copy(end); ring.renderOrder = 10; pathGroup.add(ring);
+    if (pts.length > 1) {
+      const prev = pts[pts.length - 2]; const head = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.8, 4).rotateX(Math.PI / 2), pathMat);
+      head.position.copy(end).lerp(prev, 0.45); head.lookAt(end.x, head.position.y, end.z); head.renderOrder = 10; pathGroup.add(head);
+    }
+  }
+
+  // ------------------------------------------------------------ input
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+  function pickTile(e) {
+    mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+    const objs = [terrain, ctx.water, ...units.filter((u) => !u.dead).map((u) => u.vis)];
+    const hit = ray.intersectObjects(objs, false)[0]; if (!hit) return null;
+    const u = units.find((q) => q.vis === hit.object); if (u) return [u.c, u.r];
+    return W.worldToTile(hit.point.x, hit.point.z);
+  }
+  async function onTap(e) {
+    if (state !== 'player') return;
+    const t = pickTile(e); if (!t) return;
+    const [c, r] = t; const u = unitAt(c, r);
+    if (sel && sel.team === 'blue' && !sel.acted && u && u.team !== 'blue' && canHit(sel, u)) {
+      const skill = action[0] === 's' ? sel.T.skills[+action[1]] : null;
+      const a = sel; sel = null; paint(); actionBar(null);
+      await attack(a, u, skill, false); a.acted = true; a.vis.material.color?.setScalar(0.62); refreshSel(); checkEnd(); return;
+    }
+    if (u) { clearPath(); select(u); return; }
+    if (sel && sel.team === 'blue' && !sel.moved && moveSet.some(([mc, mr]) => mc === c && mr === r)) {
+      if (e.pointerType !== 'mouse' && pathKey !== sel.id + ':' + c + ',' + r) { showPath(sel, c, r); gridU.uHover.value.set(c, r); return; }
+      const a = sel; paint(); clearPath(); await walk(a, c, r); a.moved = true; moveSet = []; select(a);
+      if (!targetsFrom(a).length) { /* keep selected so the player can press Tunggu */ }
+      return;
+    }
+    clearPath(); sel = null; refreshSel();
+  }
+  let downAt = null;
+  ctx.renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY, performance.now()]));
+  ctx.renderer.domElement.addEventListener('pointerup', (e) => { if (downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 8 && performance.now() - downAt[2] < 450) onTap(e); downAt = null; });
+  ctx.renderer.domElement.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const t = pickTile(e);
+    if (t && sel && state === 'player' && !sel.moved && moveSet.some(([mc, mr]) => mc === t[0] && mr === t[1])) showPath(sel, t[0], t[1]); else clearPath();
+    if (t) { gridU.uHover.value.set(t[0], t[1]); const ty = W.tileAt(...t); const u = unitAt(...t); $('tileinfo').textContent = `${TERRAIN[ty].name}${u ? ' · ' + u.T.name : ''}`; $('tileinfo').style.opacity = 1; }
+    else { gridU.uHover.value.set(-9, -9); $('tileinfo').style.opacity = 0; }
+  });
+  $('battle').addEventListener('pointerdown', () => { if (state === 'battle' || battleOn) { skipping = true; skipStreak++; } });
+  $('btn-end').onclick = () => { if (state === 'player') aiTurn(); };
+  $('btn-anim').onclick = (e) => { animMode = { full: 'fast', fast: 'off', off: 'full' }[animMode]; e.currentTarget.textContent = { full: 'Animasi: Lengkap', fast: 'Animasi: Cepat', off: 'Animasi: Mati' }[animMode]; };
+
+  // ------------------------------------------------------------ movement
+  async function walk(u, c, r) {
+    const from = u.g.position.clone(), to = tilePos(c, r); const oc = u.c, or = u.r; u.c = c; u.r = r;
+    const d = from.distanceTo(to);
+    if (isFly(u)) {
+      await tween(Math.min(1.8, 0.6 + d * 0.06), (k) => { const e = ease(k); u.g.position.lerpVectors(from, to, e); u.g.position.y += Math.sin(e * Math.PI) * 1.4; });
+    } else {
+      // step tile by tile along the BFS path, with a small hop per step
+      const path = pathTo({ ...u, c: oc, r: or }, c, r);
+      for (let i = 1; i < path.length; i++) {
+        const [ax, az] = W.tileCenter(...path[i - 1]), [bx, bz] = W.tileCenter(...path[i]);
+        const p0 = new THREE.Vector3(ax, groundY(...path[i - 1]), az), p1 = new THREE.Vector3(bx, groundY(...path[i]), bz);
+        if (u.vis && Math.abs(bx - ax) > 0.1) { u.flip = bx > ax ? 1 : -1; }
+        await tween(0.34, (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += Math.sin(k * Math.PI) * 0.22; });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ camera
+  let camTween = null;
+  function flyTo(v, dur = 0.9) {
+    const p0 = camera.position.clone(), t0 = controls.target.clone();
+    return tween(dur, (k) => { const e = ease(k); camera.position.lerpVectors(p0, v.pos, e); controls.target.lerpVectors(t0, v.target, e); });
+  }
+  let shakeAmt = 0;
+
+  // ------------------------------------------------------------ battle FX
+  const fxGroup = new THREE.Group(); scene.add(fxGroup);
+  const partGeo = new THREE.IcosahedronGeometry(0.12, 0);
+  const parts = [];
+  for (let i = 0; i < 60; i++) { const m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true })); m.visible = false; fxGroup.add(m); parts.push({ m, v: new THREE.Vector3(), life: 0 }); }
+  function burst(pos, terrainType, n = 16) {
+    const col = { A: [0x4E9F3D, 0x7DBA38], S: [0x8FD14F, 0x5DB04B], R: [0xD9B36C, 0xB98F52], K: [0xC79A5B, 0x9C7240], H: [0x8F8475, 0x6F665B], P: [0xF2D49B, 0xE8F6F3], W: [0xE8F6F3, 0x7FD0E8], B: [0x8B6A45, 0xE8F6F3], D: [0xD8C48E, 0x8FD14F], F: [0xBDB3A2, 0x8F8676], T: [0x8CC63F, 0x5E9E8A], G: [0x5E514A, 0xFF7A1A] }[terrainType] || [0xffffff, 0xdddddd];
+    let k = 0;
+    for (const p of parts) { if (p.life > 0) continue; p.life = 0.8 + Math.random() * 0.4; p.m.visible = true; p.m.position.copy(pos); p.m.material.color.setHex(col[k % 2]); p.m.material.opacity = 1; p.v.set((Math.random() - 0.5) * 5, 2 + Math.random() * 3.5, (Math.random() - 0.5) * 5); p.m.scale.setScalar(0.6 + Math.random() * 0.9); if (++k >= n) break; }
+  }
+  function ringFX(pos, color, maxR = 5, dur = 0.5) {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(1, 0.08, 6, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true }));
+    m.position.copy(pos); fxGroup.add(m);
+    return tween(dur * speed, (k) => { m.scale.setScalar(0.3 + k * maxR); m.material.opacity = 1 - k; if (k >= 1) { fxGroup.remove(m); m.geometry.dispose(); } });
+  }
+  function projectile(from, to, kind, dur) {
+    let m;
+    if (kind === 'stone') m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), new THREE.MeshStandardMaterial({ color: 0x8a8278, emissive: 0xff6a20, emissiveIntensity: 2.5, flatShading: true }));
+    else if (kind === 'fire') m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.4, 0.3) }));
+    else { m = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.6, 4).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: kind === 'gold' ? new THREE.Color(3.5, 2.6, 0.8) : 0x6b4a2e })); }
+    fxGroup.add(m); const arc = Math.max(1.5, from.distanceTo(to) * 0.25); const prev = from.clone();
+    return tween(dur, (k) => {
+      const p = new THREE.Vector3().lerpVectors(from, to, k); p.y += Math.sin(k * Math.PI) * arc; m.position.copy(p);
+      const dir = p.clone().sub(prev); if (dir.lengthSq() > 1e-6) { m.rotation.y = Math.atan2(-dir.z, dir.x); m.rotation.z = Math.atan2(dir.y, Math.hypot(dir.x, dir.z)); }
+      prev.copy(p); if (k >= 1) { fxGroup.remove(m); }
+    });
+  }
+  function waveFX(from, to, color, dur) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.9, 24, 1, true, -0.7, 1.4), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide }));
+    fxGroup.add(m); const dir = to.clone().sub(from); const ang = Math.atan2(dir.x, dir.z);
+    return tween(dur, (k) => { m.position.lerpVectors(from, to, k); m.position.y += 0.5; m.rotation.y = ang + Math.PI / 2; m.scale.set(0.6 + k * 2.4, 1 + k * 0.6, 0.6 + k * 2.4); m.material.opacity = 0.85 * (1 - k * 0.6); if (k >= 1) fxGroup.remove(m); });
+  }
+  function shieldFX(u, dur) {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(u.h * 0.62, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.7, 0.6), transparent: true, opacity: 0.0, wireframe: true }));
+    m.position.copy(u.g.position).add(new THREE.Vector3(0, u.h * 0.5, 0)); fxGroup.add(m);
+    return tween(dur, (k) => { m.material.opacity = Math.sin(k * Math.PI) * 0.8; m.rotation.y = k * 2; m.scale.setScalar(0.8 + k * 0.3); if (k >= 1) fxGroup.remove(m); });
+  }
+  // floating text (DOM)
+  const floaters = [];
+  function floatText(pos, text, cls, life = 1.1) {
+    const el = document.createElement('div'); el.className = 'fl ' + cls; el.textContent = text; $('floaters').appendChild(el);
+    floaters.push({ el, pos: pos.clone(), t: 0, life });
+  }
+  function banner(text, cls = '') { const el = $('b-banner'); el.textContent = text; el.className = 'show ' + cls; clearTimeout(el._t); el._t = setTimeout(() => (el.className = ''), Math.max(600, 1300 * speed)); }
+
+  // ------------------------------------------------------------ battle sequence (Bab 5)
+  let battleOn = false;
+  function hudSide(id, u) {
+    const el = $(id); const spr = u.T.sprite ? `<img src="${SPR[u.T.sprite].src}" alt="">` : '';
+    el.innerHTML = `${spr}<div><b>${u.T.name}</b>${u.T.hero ? '<em>Hero</em>' : u.T.lord ? '<em>Lord</em>' : ''}<div class="bar"><i></i></div><span></span></div>`;
+    el.className = 'side ' + u.team; setHud(id, u, u.hp);
+  }
+  function setHud(id, u, hp) { const el = $(id); const f = Math.max(0, hp / u.maxHp); const i = el.querySelector('i'); i.style.width = 100 * f + '%'; i.style.background = f > 0.5 ? '#4CD964' : f > 0.25 ? '#F5C542' : '#E5432F'; el.querySelector('span').textContent = `${Math.max(0, Math.round(hp))} / ${u.maxHp}`; }
+  function animHp(u, id, from, to) { return tween(0.5 * speed, (k) => { const v = from + (to - from) * ease(k); setHud(id, u, v); u.hpShown = v; hpCanvas(u); }); }
+  const unitTop = (u, f = 0.55) => u.g.position.clone().add(new THREE.Vector3(0, u.h * f + (isFly(u) ? 0.6 : 0), 0));
+
+  async function strike(att, def, skill, res, ids) {
+    const a0 = att.g.position.clone(), d0 = def.g.position.clone();
+    const anim = skill ? skill.anim : (att.T.range[0] > 1 || att.T.range[1] > 1) && dist(att, def) > 1 ? 'proj' : 'lunge';
+    if (skill) banner(skill.n + '!', 'skill');
+    const toward = d0.clone().sub(a0); toward.y = 0;
+    const lungeTo = a0.clone().add(toward.clone().multiplyScalar(0.62));
+    const impact = async () => {
+      const td = W.tileAt(def.c, def.r);
+      burst(unitTop(def, 0.4), td, res.crit ? 26 : 16);
+      // defend: recoil + flash (+ shield glint when terrain helps)
+      const back = d0.clone().add(toward.clone().setLength(0.45));
+      const tdv = terrainDef(def);
+      if (tdv > 0) { shieldFX(def, 0.5 * speed); floatText(unitTop(def, 1.05), `+${Math.round(tdv * 100)}% ${TERRAIN[td].name}`, 'def', 1.0); }
+      floatText(unitTop(def, 0.8), (res.crit ? 'KRITIS ' : '') + '-' + res.dmg, res.crit ? 'dmg crit' : 'dmg');
+      if (res.crit) shakeAmt = 0.9;
+      def.vis.material.color.setScalar(def.T.model ? 2.2 : 3.2);
+      const p = tween(0.32 * speed, (k) => { const e = Math.sin(k * Math.PI); def.g.position.lerpVectors(d0, back, e); def.vis.rotation.z = -e * 0.12 * (def.flip || 1); if (k >= 1) def.vis.material.color.setScalar(def.T.model ? 1 : 1.12); });
+      const hpFrom = def.hp; def.hp = Math.max(0, def.hp - res.dmg);
+      await Promise.all([p, animHp(def, ids[1], hpFrom, def.hp)]);
+      def.g.position.copy(d0); def.vis.rotation.z = 0; def.vis.material.color.setScalar(def.T.model ? 1 : 1.12);
+    };
+    if (anim === 'shield') {
+      await shieldFX(att, 0.6 * speed);
+      const heal = Math.min(skill.heal || 0, att.maxHp - att.hp); if (heal) { floatText(unitTop(att, 0.9), '+' + heal, 'heal'); const f = att.hp; att.hp += heal; await animHp(att, ids[0], f, att.hp); }
+      att.shield = true;
+    }
+    if (anim === 'lunge' || anim === 'shield') {
+      await tween(0.32 * speed, (k) => { att.g.position.lerpVectors(a0, lungeTo, k * k); att.g.position.y += Math.sin(k * Math.PI) * 0.3; });
+      await impact();
+      await tween(0.3 * speed, (k) => att.g.position.lerpVectors(lungeTo, a0, ease(k)));
+    } else if (anim === 'proj') {
+      await tween(0.18 * speed, (k) => { att.vis.rotation.z = Math.sin(k * Math.PI) * 0.08 * (att.flip || 1); });
+      const kind = att.type === 'ketapel' ? 'stone' : skill && /Api|Geni|Pasopati/.test(skill.n) ? 'fire' : att.T.hero ? 'gold' : 'arrow';
+      await projectile(unitTop(att, 0.6), unitTop(def, 0.5), kind, 0.45 * speed);
+      await impact();
+    } else if (anim === 'rain') {
+      const drops = [];
+      for (let i = 0; i < 12; i++) {
+        const tgt = unitTop(def, 0.1).add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2));
+        drops.push(wait(i * 0.03).then(() => projectile(tgt.clone().add(new THREE.Vector3(-1, 8, 0)), tgt, att.type === 'ketapel' ? 'stone' : 'arrow', 0.4 * speed)));
+      }
+      await wait(0.25); await impact(); await Promise.all(drops);
+    } else if (anim === 'spin') {
+      ringFX(a0.clone().add(new THREE.Vector3(0, 0.2, 0)), new THREE.Color(2.5, 2.0, 0.6), 1.8, 0.5);
+      await tween(0.45 * speed, (k) => { att.vis.scale.x = Math.cos(k * Math.PI * 6) * att.baseScale * (att.flip || 1); att.g.position.lerpVectors(a0, lungeTo, ease(k)); att.g.position.y += Math.sin(k * Math.PI) * 0.7; });
+      att.vis.scale.x = att.baseScale * (att.flip || 1);
+      ringFX(d0.clone().add(new THREE.Vector3(0, 0.25, 0)), new THREE.Color(3, 2.2, 0.7), 2.5, 0.5);
+      await impact();
+      await tween(0.3 * speed, (k) => att.g.position.lerpVectors(lungeTo, a0, ease(k)));
+    } else if (anim === 'wave') {
+      const col = att.type === 'nagaGunung' ? new THREE.Color(4, 1.2, 0.2) : new THREE.Color(0.6, 1.6, 2.2);
+      await tween(0.2 * speed, (k) => att.g.position.lerpVectors(a0, a0.clone().sub(toward.clone().setLength(0.6)), Math.sin(k * Math.PI)));
+      await waveFX(a0, d0, col, 0.5 * speed);
+      await impact();
+    }
+    // recoil (Bima)
+    if (skill?.recoil && att.hp > 0) { const f = att.hp; att.hp = Math.max(1, att.hp - skill.recoil); floatText(unitTop(att, 0.8), '-' + skill.recoil + ' recoil', 'dmg small'); await animHp(att, ids[0], f, att.hp); }
+  }
+
+  function counterReason(def, att, skill) {
+    if (def.hp <= 0) return null;
+    if (skill?.noCounter) return 'Target tidak membalas: ' + skill.n;
+    if (canHit(def, att)) return '';
+    if (def.type === 'ketapel' && dist(def, att) === 1) return 'Ketapel tidak bisa membalas dari jarak 1';
+    if (def.T.range[0] > 1 && dist(def, att) === 1) return `${def.T.name} tidak bisa membalas dari dekat`;
+    return 'Penyerang di luar jangkauan balasan';
+  }
+
+  async function attack(att, def, skill, isAI) {
+    const res = calc(att, def, skill);
+    const kills = def.hp - res.dmg <= 0;
+    // tiered duration (Bab 5)
+    let tier = 2.2;
+    if (isAI) tier = 1.5;
+    else if (!seenTypes.has(att.type)) tier = 4.6;
+    else if (skill || kills || res.adv) tier = 3.6;
+    if (!isAI) seenTypes.add(att.type);
+    if (skill) { const i = att.T.skills.indexOf(skill); att.cd[i] = skill.cd; }
+    if (animMode === 'off') {
+      def.hp = Math.max(0, def.hp - res.dmg); def.hpShown = def.hp; hpCanvas(def); floatText(unitTop(def, 0.9), '-' + res.dmg, 'dmg');
+      let cRes = null; const reason = counterReason(def, att, skill);
+      if (reason === '') { cRes = calc(def, att, null); att.hp = Math.max(0, att.hp - cRes.dmg); att.hpShown = att.hp; hpCanvas(att); floatText(unitTop(att, 0.9), '-' + cRes.dmg, 'dmg'); }
+      if (skill?.recoil) att.hp = Math.max(1, att.hp - skill.recoil);
+      await postBattle(att, def, skill); return;
+    }
+    speed = (tier / 4.6) * (animMode === 'fast' ? 0.5 : 1);
+    battleOn = true; skipping = false; state = state === 'ai' ? 'ai' : 'battle';
+    const saved = { pos: camera.position.clone(), target: controls.target.clone() };
+    // 0.0–0.6 zoom + wipe
+    const a0 = att.g.position, d0 = def.g.position; const mid = a0.clone().add(d0).multiplyScalar(0.5);
+    const dir = d0.clone().sub(a0); dir.y = 0; if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0); dir.normalize();
+    let side = new THREE.Vector3(-dir.z, 0, dir.x); if (side.dot(camera.position.clone().sub(mid)) < 0) side.negate();
+    const span = Math.max(9, a0.distanceTo(d0) * 1.5 + 6.5) + (att.T.model || def.T.model ? 3 : 0);
+    const hidden = units.filter((u) => !u.dead && u !== att && u !== def && u.g.visible); hidden.forEach((u) => (u.g.visible = false));
+    $('wipe').className = 'go'; setTimeout(() => ($('wipe').className = ''), 700 * speed + 200);
+    await flyTo({ pos: mid.clone().add(side.multiplyScalar(span * 1.1)).add(new THREE.Vector3(0, span * 0.72, 0)), target: mid.clone().add(new THREE.Vector3(0, 1.7, 0)) }, 0.6 * speed);
+    // face each other on screen
+    const sx = (u, other) => { const v = other.g.position.clone().project(camera).x - u.g.position.clone().project(camera).x; return v >= 0 ? 1 : -1; };
+    for (const [u, o] of [[att, def], [def, att]]) if (!u.T.model) { u.flip = sx(u, o); u.vis.scale.set(u.flip * u.baseScale, u.baseScale, 1); }
+    const grow = (u, f) => tween(0.3 * speed, (k) => u.g.scale.setScalar(1 + (f - 1) * ease(k)));
+    // 0.6–1.2 names, HP, advantage
+    hudSide('b-left', sx(att, def) > 0 ? att : def); hudSide('b-right', sx(att, def) > 0 ? def : att);
+    const ids = sx(att, def) > 0 ? ['b-left', 'b-right'] : ['b-right', 'b-left'];
+    $('battle').className = 'on';
+    if (res.adv) floatText(unitTop(att, 1.15), 'Unggul!', 'adv'); else if (res.bad) floatText(unitTop(att, 1.15), 'Ati-ati!', 'bad');
+    if (att.T.hero) banner(att.T.name, 'hero');
+    await Promise.all([grow(att, att.T.model ? 1 : 1.35), grow(def, def.T.model ? 1 : 1.35)]);
+    await wait(0.35);
+    // 1.2–2.4 attack
+    await strike(att, def, skill, res, ids);
+    await wait(0.25);
+    // 2.4–3.6 counter
+    const reason = counterReason(def, att, skill);
+    if (reason === '') { const cRes = calc(def, att, null); await strike(def, att, null, cRes, [ids[1], ids[0]]); }
+    else if (reason) { $('b-reason').textContent = reason; $('b-reason').className = 'show'; await wait(0.7); $('b-reason').className = ''; }
+    // 3.6–5.2 fall / pose
+    const falls = [att, def].filter((u) => u.hp <= 0);
+    const winners = [att, def].filter((u) => u.hp > 0);
+    await Promise.all([
+      ...falls.map((u) => { burst(unitTop(u, 0.3), 'H', 18); floatText(unitTop(u, 1.0), 'Gugur', 'ko'); return tween(0.6 * speed, (k) => { u.vis.rotation.z = (u.flip || 1) * k * 1.45; u.g.position.y = groundY(u.c, u.r) - k * 0.15; }); }),
+      ...winners.map((u) => { const y0 = u.g.position.y; return tween(0.4 * speed, (k) => (u.g.position.y = y0 + Math.sin(k * Math.PI) * 0.4)); }),
+    ]);
+    await wait(0.3);
+    $('battle').className = ''; $('b-reason').className = '';
+    await Promise.all([att, def].map((u) => tween(0.3 * speed, (k) => u.g.scale.setScalar(u.g.scale.x + (1 - u.g.scale.x) * k))));
+    if (skipStreak >= 2 && animMode === 'full' && !isAI) { $('toast').classList.add('on'); }
+    if (!skipping) skipStreak = 0;
+    hidden.forEach((u) => { if (!u.dead) u.g.visible = true; });
+    await flyTo(saved, 0.6 * speed);
+    skipping = false; battleOn = false; speed = 1; if (state === 'battle') state = 'player';
+    await postBattle(att, def, skill);
+  }
+
+  async function postBattle(att, def, skill) {
+    for (const u of [att, def]) { u.hpShown = u.hp; hpCanvas(u); u.shield = u.shield && u === att; if (u.hp <= 0 && !u.dead) kill(u); }
+    // push (dorong): move the defender one tile further if free
+    if (skill?.push && !def.dead) {
+      const dc = Math.sign(def.c - att.c), dr = Math.sign(def.r - att.r);
+      const nc = def.c + (Math.abs(def.c - att.c) >= Math.abs(def.r - att.r) ? dc : 0), nr = def.r + (Math.abs(def.c - att.c) >= Math.abs(def.r - att.r) ? 0 : dr);
+      if (W.tileAt(nc, nr) && !unitAt(nc, nr) && canStand(def, W.tileAt(nc, nr))) { await walk(def, nc, nr); floatText(unitTop(def, 1), 'Terdorong', 'def'); }
+    }
+  }
+  function kill(u) {
+    u.dead = true;
+    const g = u.g; const t0 = 0;
+    tween(0.8, (k) => { g.traverse((o) => { if (o.material) { o.material.transparent = true; o.material.opacity = 1 - k; } }); if (k >= 1) scene.remove(g); });
+  }
+
+  function checkEnd() {
+    const blue = units.some((u) => !u.dead && u.team === 'blue'), red = units.some((u) => !u.dead && u.team === 'red');
+    if (!red || !blue) { state = 'over'; $('result').textContent = !red ? 'Menang! Pasukan merah tumbang.' : 'Kalah. Pasukan biru tumbang.'; $('result').classList.add('on'); return true; }
+    if (state === 'player' && units.filter((u) => u.team === 'blue' && !u.dead).every((u) => u.acted)) { $('btn-end').classList.add('pulse'); }
+    return false;
+  }
+
+  // ------------------------------------------------------------ turns + AI
+  function startSide(team) {
+    for (const u of units) if (u.team === team && !u.dead) {
+      u.acted = false; u.moved = false; u.shield = false; u.cd = u.cd.map((v) => Math.max(0, v - 1)); if (u.vis.material.color && !u.T.model) u.vis.material.color.setScalar(1.12);
+      const t = W.tileAt(u.c, u.r); const heal = t === 'D' ? 3 : t === 'F' ? 5 : 0;
+      if (heal && u.hp < u.maxHp) { const h = Math.min(heal, u.maxHp - u.hp); u.hp += h; u.hpShown = u.hp; hpCanvas(u); floatText(unitTop(u, 0.9), '+' + h, 'heal'); }
+    }
+  }
+  async function aiTurn() {
+    state = 'ai'; sel = null; refreshSel(); $('btn-end').classList.remove('pulse'); setTop(); startSide('red');
+    const reds = units.filter((u) => u.team === 'red' && !u.dead);
+    const plans = [];
+    for (const u of reds) {
+      const { tiles } = reach(u); const spots = [[u.c, u.r], ...tiles];
+      let best = null;
+      for (const [c, r] of spots) for (const e of units.filter((x) => !x.dead && x.team === 'blue')) {
+        if (!canHit(u, e, c, r)) continue;
+        const sk = u.T.skills.find((s, i) => !u.cd[i]) || null;
+        const est = u.T.atk + (sk ? sk.bonus : 0) - e.T.def + (e.hp <= u.T.atk ? 20 : 0) - (canHitFrom(e, c, r) ? 3 : 0);
+        if (!best || est > best.est) best = { c, r, e, sk, est };
+      }
+      if (best) plans.push({ u, ...best });
+      else {
+        const blues = units.filter((x) => !x.dead && x.team === 'blue'); if (!blues.length) continue;
+        let tgt = [u.c, u.r], bd = 1e9;
+        for (const [c, r] of tiles) { const d = Math.min(...blues.map((b) => Math.abs(b.c - c) + Math.abs(b.r - r))); if (d < bd) { bd = d; tgt = [c, r]; } }
+        plans.push({ u, c: tgt[0], r: tgt[1] });
+      }
+    }
+    // non-attacking units move together, then attacks one by one with the camera
+    const claimed = new Set();
+    await Promise.all(plans.filter((p) => !p.e).map((p) => { const k = p.c + ',' + p.r; if (claimed.has(k) || unitAt(p.c, p.r) && unitAt(p.c, p.r) !== p.u) return null; claimed.add(k); return walk(p.u, p.c, p.r); }));
+    for (const p of plans.filter((q) => q.e)) {
+      if (state === 'over' || p.u.dead || p.e.dead) continue;
+      if ((p.c !== p.u.c || p.r !== p.u.r) && !unitAt(p.c, p.r)) await walk(p.u, p.c, p.r);
+      if (!canHit(p.u, p.e)) continue;
+      await attack(p.u, p.e, p.sk, true);
+      if (checkEnd()) return;
+    }
+    turn++; state = 'player'; startSide('blue'); setTop(); checkEnd();
+  }
+  function canHitFrom(e, c, r) { const d = Math.abs(e.c - c) + Math.abs(e.r - r); const [mn, mx] = rangeOf(e); return d >= mn && d <= mx; }
+
+  // ------------------------------------------------------------ setup + hero pick
+  function spawn(blueHero) {
+    const others = HEROES.filter((h) => h !== blueHero); const redHero = params.get('red') || others[Math.floor(Math.random() * others.length)];
+    const [fc, fr] = W.FORTS.blue;
+    const lineup = [[blueHero, 2, 0], ['prajurit', 1, -1], ['prajurit', 1, 1], ['pemanah', 0, -2], ['pemanah', 0, 2], ['kebo', 3, 1], ['ketapel', -1, 0], ['kapal', -3, 0]].map(([t, dc, dr]) => [t, fc + dc, fr + dr]);
+    for (const [t, c, r] of lineup) {
+      const fix = (u0, c0, r0) => { const T = TYPES[u0]; const probe = { T, team: '' }; if (canStand(probe, W.tileAt(c0, r0)) && !unitAt(c0, r0)) return [c0, r0];
+        for (let d = 1; d < 7; d++) for (let dc = -d; dc <= d; dc++) for (const dr of [d - Math.abs(dc), -(d - Math.abs(dc))]) { const cc = c0 + dc, rr = r0 + dr; if (canStand(probe, W.tileAt(cc, rr)) && !unitAt(cc, rr)) return [cc, rr]; } return [c0, r0]; };
+      makeUnit(t, 'blue', ...fix(t, c, r));
+      const rt = t === blueHero ? redHero : t; makeUnit(rt, 'red', ...fix(rt, 2 * W.MID - c, r));
+    }
+    for (const [k, [c, r]] of Object.entries(W.LORD_TILES)) makeUnit(k, 'neutral', c, r);
+    state = 'player'; setTop(); $('hud').classList.add('on');
+  }
+  function pickScreen() {
+    const el = $('pick');
+    el.querySelector('.cards').innerHTML = HEROES.map((h) => { const T = TYPES[h]; const [mn, mx] = T.range;
+      return `<button data-h="${h}"><img src="${SPR[T.sprite].src}" alt=""><b>${T.name}</b><small>HP ${T.hp} · ATK ${T.atk} · DEF ${T.def} · Gerak ${T.move} · Jarak ${mn === mx ? mn : mn + '–' + mx}${T.fly ? ' · Terbang' : ''}</small><small class="sk">${T.skills.map((s) => s.n).join(' · ')}</small></button>`; }).join('');
+    el.classList.add('on');
+    el.querySelectorAll('button[data-h]').forEach((b) => (b.onclick = () => { el.classList.remove('on'); spawn(b.dataset.h); }));
+  }
+  if (params.get('hero')) spawn(params.get('hero')); else pickScreen();
+
+  // demo hooks for screenshots
+  window.PW_demo = async (attType, defType, skillIdx) => {
+    const a = units.find((u) => u.type === attType && u.team === 'blue'), d = units.find((u) => u.type === defType && u.team !== 'blue');
+    const free = []; for (const [dc, dr] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [0, 2], [2, 0], [0, -2], [-3, 0], [-1, -1], [1, 1], [-1, 1], [1, -1]]) { const c = d.c + dc, r = d.r + dr; if (!unitAt(c, r) && canStand(a, W.tileAt(c, r)) && canHit(a, d, c, r)) free.push([c, r]); }
+    if (free[0]) placeAt(a, ...free[0]);
+    await attack(a, d, skillIdx == null ? null : a.T.skills[skillIdx], false);
+  };
+  window.PW_freeze = () => { window.PW_frozen = true; };
+  window.PW_units = units;
+  window.PW_path = (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); select(u); const t = moveSet.reduce((b, q) => (Math.abs(q[0] - u.c) + Math.abs(q[1] - u.r) > Math.abs(b[0] - u.c) + Math.abs(b[1] - u.r) ? q : b), moveSet[0]); showPath(u, ...t); const [x, z] = W.tileCenter(u.c, u.r); controls.target.set(x, 0, z); camera.position.set(x + 4, 34, z + 30); controls.update(); return t; };
+  window.PW_walk = async (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); const t = window.PW_path(type); clearPath(); await walk(u, ...t); };
+  window.PW_select = (type) => { const u = units.find((q) => q.type === type && q.team === 'blue'); select(u); };
+
+  // ------------------------------------------------------------ per frame
+  const camDir = new THREE.Vector3();
+  function update(dt, t) {
+    if (window.PW_frozen) dt = 0;
+    for (let i = tweens.length - 1; i >= 0; i--) {
+      const tw = tweens[i]; tw.t += skipping ? 1e9 : dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(k);
+      if (k >= 1) { tweens.splice(i, 1); tw.res(); }
+    }
+    for (const p of parts) if (p.life > 0) { p.life -= dt; p.v.y -= 18 * dt; p.m.position.addScaledVector(p.v, dt); p.m.material.opacity = Math.min(1, p.life * 2); if (p.life <= 0) p.m.visible = false; }
+    for (const u of units) {
+      if (u.dead) continue;
+      const fly = isFly(u) ? 0.6 + Math.sin(t * 2 + u.bob) * 0.12 : u.T.water || u.T.boat ? Math.sin(t * 1.6 + u.bob) * 0.06 : 0;
+      if (!u.T.model) { u.vis.position.y = fly + (battleOn ? u.vis.position.y * 0 : 0); camDir.subVectors(camera.position, u.g.position); u.vis.rotation.y = Math.atan2(camDir.x, camDir.z); }
+      else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
+      u.hpBar.visible = !battleOn && (u.hp < u.maxHp || u === sel); u.hpBar.position.y = u.h + 0.4 + fly;
+    }
+    { const d = ctx.teamTex.image.data; d.fill(0); for (const u of units) if (!u.dead && u.g.visible !== false) { const i = (u.r * W.COLS + u.c) * 4; d[i + ({ blue: 0, red: 1, neutral: 2 }[u.team])] = u.acted ? 150 : 255; } ctx.teamTex.needsUpdate = true; }
+    if (shakeAmt > 0) { camera.position.x += (Math.random() - 0.5) * shakeAmt; camera.position.y += (Math.random() - 0.5) * shakeAmt; shakeAmt = Math.max(0, shakeAmt - dt * 2.5); }
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i]; f.t += dt; const k = f.t / f.life;
+      const p = f.pos.clone().add(new THREE.Vector3(0, k * 2.2, 0)).project(camera);
+      f.el.style.transform = `translate(${(p.x * 0.5 + 0.5) * innerWidth}px, ${(-p.y * 0.5 + 0.5) * innerHeight}px) translate(-50%,-50%) scale(${k < 0.15 ? 0.6 + k * 4 : 1})`;
+      f.el.style.opacity = k > 0.75 ? (1 - k) * 4 : 1;
+      if (k >= 1) { f.el.remove(); floaters.splice(i, 1); }
+    }
+  }
+  $('toast-yes').onclick = () => { animMode = 'fast'; $('btn-anim').textContent = 'Animasi: Cepat'; $('toast').classList.remove('on'); skipStreak = 0; };
+  $('toast-no').onclick = () => { $('toast').classList.remove('on'); skipStreak = 0; };
+  return { update, flyTo, units };
+}

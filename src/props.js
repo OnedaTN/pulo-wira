@@ -1,0 +1,321 @@
+// Low-poly prop geometry (vertex-coloured, merged) for Pulo Wira.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+const _c = new THREE.Color();
+export function paint(geo, hex, jitter = 0) {
+  geo = geo.index ? geo.toNonIndexed() : geo;
+  const n = geo.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i += 3) {
+    _c.setHex(hex);
+    const j = 1 + (Math.random() - 0.5) * jitter;
+    for (let k = 0; k < 3; k++) { col[(i + k) * 3] = _c.r * j; col[(i + k) * 3 + 1] = _c.g * j; col[(i + k) * 3 + 2] = _c.b * j; }
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (geo.attributes.uv) geo.deleteAttribute('uv');
+  return geo;
+}
+export function merge(parts) {
+  const g = mergeGeometries(parts.map((p) => { const q = p.index ? p.toNonIndexed() : p; if (q.attributes.uv) q.deleteAttribute('uv'); if (q.attributes.normal) q.deleteAttribute('normal'); return q; }));
+  g.computeVertexNormals();
+  return g;
+}
+const T = (g, x, y, z) => { g.translate(x, y, z); return g; };
+
+export function palmGeo(variant = 0) {
+  const parts = [];
+  const H = 4.2 + variant * 0.6, bend = 0.9 + variant * 0.4;
+  const trunk = new THREE.CylinderGeometry(0.13, 0.22, H, 6, 7);
+  trunk.translate(0, H / 2, 0);
+  const p = trunk.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) / H; p.setX(i, p.getX(i) + y * y * bend); }
+  parts.push(paint(trunk, 0x8B6A45, 0.25));
+  const top = new THREE.Vector3(bend, H, 0);
+  const nLeaf = 8;
+  for (let i = 0; i < nLeaf; i++) {
+    const L = 2.2 + (i % 2) * 0.4, w = 0.42;
+    const v = [0, 0, 0, L * 0.45, 0.32, -w, L * 0.45, 0.42, 0, L * 0.45, 0.32, w, L, -0.75, 0];
+    const idx = [0, 2, 1, 0, 3, 2, 1, 2, 4, 2, 3, 4];
+    const leaf = new THREE.BufferGeometry();
+    const pos = []; for (const k of idx) pos.push(v[k * 3], v[k * 3 + 1], v[k * 3 + 2]);
+    leaf.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    leaf.rotateZ(-0.12 - (i % 3) * 0.12);
+    leaf.rotateY((i / nLeaf) * Math.PI * 2 + variant);
+    leaf.translate(top.x, top.y, top.z);
+    parts.push(paint(leaf, i % 2 ? 0x4E9F3D : 0x3F8A35, 0.2));
+  }
+  for (let i = 0; i < 3; i++) {
+    const nut = new THREE.IcosahedronGeometry(0.16, 0);
+    nut.translate(top.x + Math.cos(i * 2.1) * 0.22, top.y - 0.2, Math.sin(i * 2.1) * 0.22);
+    parts.push(paint(nut, 0x6E4F23));
+  }
+  return merge(parts);
+}
+
+export function treeGeo(variant = 0) {
+  const parts = [];
+  const trunk = new THREE.CylinderGeometry(0.14, 0.24, 1.5, 5);
+  parts.push(paint(T(trunk, 0, 0.75, 0), 0x6B4A2E));
+  const greens = variant === 0 ? [0x3F8F3A, 0x4E9F3D, 0x37813A] : [0x2E7D4F, 0x3A8B4E, 0x266B43];
+  const blobs = [[0, 2.1, 0, 1.25], [0.75, 1.7, 0.3, 0.85], [-0.65, 1.8, -0.25, 0.9], [0.1, 2.7, -0.2, 0.8]];
+  blobs.forEach(([x, y, z, r], i) => {
+    const g = new THREE.IcosahedronGeometry(r, 0);
+    g.rotateY(i); parts.push(paint(T(g, x, y, z), greens[i % 3], 0.18));
+  });
+  return merge(parts);
+}
+
+export function pineGeo() {
+  const parts = [];
+  parts.push(paint(T(new THREE.CylinderGeometry(0.1, 0.16, 1.2, 5), 0, 0.6, 0), 0x5A3E28));
+  [[1.1, 1.6, 1.3], [0.85, 1.4, 2.2], [0.55, 1.2, 3.0]].forEach(([r, h, y], i) => {
+    parts.push(paint(T(new THREE.ConeGeometry(r, h, 6), 0, y, 0), [0x2B6B3E, 0x2F7543, 0x357D48][i], 0.15));
+  });
+  return merge(parts);
+}
+
+export function bushGeo() {
+  const parts = [];
+  [[0, 0.35, 0, 0.55], [0.45, 0.3, 0.1, 0.4], [-0.35, 0.28, 0.2, 0.38]].forEach(([x, y, z, r], i) =>
+    parts.push(paint(T(new THREE.IcosahedronGeometry(r, 0), x, y, z), [0x4E9F3D, 0x5DB04B, 0x3E8E3F][i], 0.2)));
+  return merge(parts);
+}
+
+export function rockGeo(seed = 0, hex = 0x77706A) {
+  const g = new THREE.DodecahedronGeometry(1, 0);
+  const p = g.attributes.position;
+  let s = seed * 9.13 + 1;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s % 1000) / 1000; };
+  const seen = new Map();
+  for (let i = 0; i < p.count; i++) {
+    const key = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+    if (!seen.has(key)) seen.set(key, 0.75 + rnd() * 0.5);
+    const k = seen.get(key);
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.75, p.getZ(i) * k);
+  }
+  return merge([paint(g, hex, 0.2)]);
+}
+
+function prism(w, h, d) { // gable roof, ridge along X
+  const g = new THREE.CylinderGeometry(1, 1, d, 3, 1);
+  g.rotateX(Math.PI / 2); g.rotateZ(Math.PI / 2);
+  g.rotateX(0); g.scale(w / 1.732 * 1.0, h / 1.5, 1);
+  // ridge along z by default after rotations -> rotate so ridge along x
+  g.rotateY(Math.PI / 2);
+  return g;
+}
+
+export function houseGeo(roofHex = 0x7A4A2A) {
+  const parts = [];
+  const legH = 0.8;
+  for (const [x, z] of [[-0.9, -0.65], [0.9, -0.65], [-0.9, 0.65], [0.9, 0.65], [0, -0.65], [0, 0.65]])
+    parts.push(paint(T(new THREE.BoxGeometry(0.14, legH, 0.14), x, legH / 2, z), 0x5B3B22));
+  parts.push(paint(T(new THREE.BoxGeometry(2.3, 0.12, 1.7), 0, legH + 0.06, 0), 0x7B5634));
+  parts.push(paint(T(new THREE.BoxGeometry(2.0, 1.0, 1.4), 0, legH + 0.62, 0), 0xB8885A, 0.1));
+  parts.push(paint(T(new THREE.BoxGeometry(0.45, 0.6, 0.05), 0.4, legH + 0.45, 0.71), 0x4A2E1A));
+  parts.push(paint(T(new THREE.BoxGeometry(0.35, 0.3, 0.05), -0.5, legH + 0.75, 0.71), 0x3A2614));
+  // roof: two slanted slabs
+  const r1 = new THREE.BoxGeometry(2.7, 0.1, 1.15); r1.rotateX(0.62); r1.translate(0, legH + 1.42, 0.42);
+  const r2 = new THREE.BoxGeometry(2.7, 0.1, 1.15); r2.rotateX(-0.62); r2.translate(0, legH + 1.42, -0.42);
+  parts.push(paint(r1, roofHex, 0.12), paint(r2, roofHex, 0.12));
+  const gable = new THREE.BufferGeometry();
+  const gp = [];
+  for (const sx of [-1.0, 1.0]) gp.push(sx, legH + 1.12, -0.7, sx, legH + 1.12, 0.7, sx, legH + 1.78, 0);
+  gable.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
+  parts.push(paint(gable, 0x9A6E44));
+  parts.push(paint(T(new THREE.BoxGeometry(2.8, 0.12, 0.14), 0, legH + 1.82, 0), 0x4A2E1A));
+  // ladder
+  const lad = new THREE.BoxGeometry(0.5, 0.06, 0.9); lad.rotateX(-0.9); lad.translate(-0.4, legH * 0.45, 1.15);
+  parts.push(paint(lad, 0x6B4A2E));
+  return merge(parts);
+}
+
+export function candiGeo(scale = 1) {
+  const parts = [];
+  const stone = [0x7D7366, 0x6A6157, 0x8C8274];
+  let y = 0, s = 7;
+  for (let i = 0; i < 4; i++) {
+    const h = 0.9;
+    parts.push(paint(T(new THREE.BoxGeometry(s, h, s), 0, y + h / 2, 0), stone[i % 3], 0.08));
+    // corner stupas
+    if (i < 3) for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const st = new THREE.ConeGeometry(0.32, 0.9, 6); st.translate(cx * (s / 2 - 0.35), y + h + 0.45, cz * (s / 2 - 0.35));
+      parts.push(paint(st, 0x7C7265));
+    }
+    y += h; s -= 1.45;
+  }
+  // stairs front
+  for (let i = 0; i < 6; i++) parts.push(paint(T(new THREE.BoxGeometry(1.3, 0.3, 0.5), 0, i * 0.55 + 0.15, 3.7 - i * 0.55), 0x8D8273));
+  // tower
+  let tw = 2.3;
+  for (let i = 0; i < 5; i++) {
+    const h = i === 0 ? 1.6 : 0.7;
+    parts.push(paint(T(new THREE.BoxGeometry(tw, h, tw), 0, y + h / 2, 0), stone[(i + 1) % 3], 0.06));
+    y += h; tw *= 0.78;
+  }
+  parts.push(paint(T(new THREE.BoxGeometry(0.6, 1.0, 0.08), 0, y - 3.9 + 0.5 + 1.6, 1.16), 0x3A332C));
+  parts.push(paint(T(new THREE.ConeGeometry(0.42, 1.3, 6), 0, y + 0.65, 0), 0x8D8273));
+  const g = merge(parts); g.scale(scale, scale, scale); return g;
+}
+
+export function fortGeo(teamHex) {
+  const parts = [];
+  const stone = 0xB2A895, dark = 0x8F8676;
+  const L = 3.3, H = 1.1;
+  for (const [x, z, w, d] of [[0, -L / 2, L, 0.35], [0, L / 2, L, 0.35], [-L / 2, 0, 0.35, L], [L / 2, 0, 0.35, L]])
+    parts.push(paint(T(new THREE.BoxGeometry(w, H, d), x, H / 2, z), stone, 0.08));
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    parts.push(paint(T(new THREE.CylinderGeometry(0.42, 0.5, 1.8, 8), x * L / 2, 0.9, z * L / 2), dark, 0.06));
+    parts.push(paint(T(new THREE.ConeGeometry(0.58, 0.8, 8), x * L / 2, 2.2, z * L / 2), teamHex));
+  }
+  // keep
+  parts.push(paint(T(new THREE.BoxGeometry(1.0, 1.9, 1.0), -0.95, 0.95, -0.95), stone, 0.06));
+  parts.push(paint(T(new THREE.ConeGeometry(0.85, 0.9, 4).rotateY(Math.PI / 4), -0.95, 2.35, -0.95), teamHex));
+  parts.push(paint(T(new THREE.BoxGeometry(0.8, 0.8, 0.1), 0, 0.4, L / 2 + 0.2), 0x4A2E1A));
+  // flag
+  parts.push(paint(T(new THREE.CylinderGeometry(0.04, 0.04, 2.2, 4), -0.95, 3.6, -0.95), 0x5B3B22));
+  parts.push(paint(T(new THREE.BoxGeometry(0.9, 0.5, 0.04), -0.5, 4.4, -0.95), teamHex));
+  return merge(parts);
+}
+
+export function boatGeo() {
+  const parts = [];
+  const hull = new THREE.CylinderGeometry(0.5, 0.5, 4.2, 6, 1);
+  hull.rotateZ(Math.PI / 2); hull.scale(1, 0.55, 0.8);
+  const p = hull.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i); const k = 1 - Math.pow(Math.abs(x) / 2.1, 2) * 0.85; p.setZ(i, p.getZ(i) * k); if (p.getY(i) > 0) p.setY(i, 0.05 + Math.abs(x) * 0.12); }
+  parts.push(paint(hull, 0x7A4B2A, 0.1));
+  parts.push(paint(T(new THREE.BoxGeometry(3.2, 0.06, 0.5), 0, 0.12, 0), 0xC8B27A));
+  for (const s of [-1, 1]) {
+    const o = new THREE.CylinderGeometry(0.07, 0.07, 3.4, 5); o.rotateZ(Math.PI / 2); o.translate(0, -0.1, s * 1.5);
+    parts.push(paint(o, 0x5B3B22));
+    for (const x of [-0.9, 0.9]) {
+      const b = new THREE.CylinderGeometry(0.04, 0.04, 1.5, 4); b.rotateX(Math.PI / 2); b.translate(x, 0.1, s * 0.75); parts.push(paint(b, 0x5B3B22));
+    }
+  }
+  parts.push(paint(T(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 5), 0.2, 1.7, 0), 0x5B3B22));
+  const sail = new THREE.BufferGeometry();
+  sail.setAttribute('position', new THREE.Float32BufferAttribute([0.2, 0.4, 0, 0.2, 3.3, 0, -1.6, 1.0, 0.05, 0.2, 0.4, 0, -1.6, 1.0, 0.05, 0.2, 3.3, 0], 3));
+  parts.push(paint(sail, 0xF1E3C2));
+  const stripe = new THREE.BufferGeometry();
+  stripe.setAttribute('position', new THREE.Float32BufferAttribute([0.2, 2.6, 0.02, 0.2, 3.3, 0.02, -0.9, 2.1, 0.06, 0.2, 2.6, -0.02, -0.9, 2.1, 0.02, 0.2, 3.3, -0.02], 3));
+  parts.push(paint(stripe, 0xC0392B));
+  return merge(parts);
+}
+
+export function cloudGeo(seed) {
+  const parts = [];
+  let s = seed * 7919 + 13;
+  const r = () => { s = (s * 48271) % 2147483647; return (s % 10000) / 10000; };
+  const n = 5 + Math.floor(r() * 4);
+  for (let i = 0; i < n; i++) {
+    const rad = 2 + r() * 2.8;
+    const g = new THREE.IcosahedronGeometry(rad, 1);
+    g.scale(1, 0.62, 1);
+    g.translate((i - n / 2) * 2.6 + r() * 1.5, r() * 1.2, (r() - 0.5) * 3.5);
+    parts.push(paint(g, 0xFFFFFF, 0.04));
+  }
+  return merge(parts);
+}
+
+export function unitGeo(kind, teamHex) {
+  const parts = [];
+  const skin = 0xC98D5A, cloth = teamHex, dark = 0x3A2A1C, gold = 0xF5B83D;
+  const hero = kind === 'hero';
+  const s = hero ? 1.25 : 1;
+  // base marker
+  parts.push(paint(T(new THREE.CylinderGeometry(0.85, 0.95, 0.16, 20), 0, 0.08, 0), 0xFFF8E7));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.72, 0.72, 0.18, 20), 0, 0.1, 0), cloth));
+  if (kind === 'kebo') {
+    const body = new THREE.BoxGeometry(1.5, 0.7, 0.75); body.translate(0, 0.85, 0); parts.push(paint(body, 0x4B4541, 0.1));
+    for (const [x, z] of [[-0.55, -0.25], [0.55, -0.25], [-0.55, 0.25], [0.55, 0.25]]) parts.push(paint(T(new THREE.BoxGeometry(0.2, 0.55, 0.2), x, 0.38, z), 0x3B3532));
+    parts.push(paint(T(new THREE.BoxGeometry(0.5, 0.45, 0.5), 0.9, 1.0, 0), 0x4B4541));
+    for (const z of [-1, 1]) { const h = new THREE.ConeGeometry(0.08, 0.6, 4); h.rotateX(z * 1.4); h.translate(0.95, 1.3, z * 0.38); parts.push(paint(h, 0xEDE3CC)); }
+    parts.push(paint(T(new THREE.CylinderGeometry(0.2, 0.26, 0.75, 6), -0.1, 1.55, 0), cloth));
+    parts.push(paint(T(new THREE.IcosahedronGeometry(0.22, 1), -0.1, 2.1, 0), skin));
+    const sp = new THREE.CylinderGeometry(0.03, 0.03, 2.4, 4); sp.rotateZ(1.2); sp.translate(0.4, 1.9, 0.3); parts.push(paint(sp, 0x8B6A45));
+    return merge(parts);
+  }
+  const legs = new THREE.CylinderGeometry(0.2 * s, 0.24 * s, 0.6 * s, 6); legs.translate(0, 0.45 * s, 0); parts.push(paint(legs, dark));
+  const torso = new THREE.CylinderGeometry(0.26 * s, 0.22 * s, 0.75 * s, 6); torso.translate(0, 1.1 * s, 0); parts.push(paint(torso, hero ? skin : cloth));
+  parts.push(paint(T(new THREE.CylinderGeometry(0.3 * s, 0.28 * s, 0.25 * s, 6), 0, 0.82 * s, 0), cloth));
+  parts.push(paint(T(new THREE.IcosahedronGeometry(0.25 * s, 1), 0, 1.72 * s, 0), skin));
+  if (hero) {
+    parts.push(paint(T(new THREE.CylinderGeometry(0.2 * s, 0.27 * s, 0.24 * s, 8), 0, 2.0 * s, 0), gold));
+    parts.push(paint(T(new THREE.ConeGeometry(0.1 * s, 0.3 * s, 5), 0, 2.25 * s, 0), gold));
+    for (const z of [-1, 1]) {
+      const w = new THREE.BufferGeometry();
+      w.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.3 * s, z * 0.2, -0.2, 2.2 * s, z * 1.3, -0.25, 1.0 * s, z * 1.1, 0, 1.3 * s, z * 0.2, -0.25, 1.0 * s, z * 1.1, -0.2, 2.2 * s, z * 1.3], 3));
+      parts.push(paint(w, gold));
+    }
+    parts.push(paint(T(new THREE.BoxGeometry(0.1, 0.2, 0.5 * s), 0, 1.35 * s, 0), gold));
+  } else {
+    parts.push(paint(T(new THREE.ConeGeometry(0.32, 0.2, 8), 0, 1.98, 0), 0xC9A46A));
+  }
+  if (kind === 'pemanah') {
+    const bow = new THREE.TorusGeometry(0.55, 0.035, 4, 10, Math.PI); bow.rotateZ(Math.PI / 2); bow.translate(0.32, 1.2, 0); parts.push(paint(bow, 0x8B6A45));
+  } else {
+    const sp = new THREE.CylinderGeometry(0.035, 0.035, 2.3 * s, 4); sp.translate(0.38 * s, 1.25 * s, 0.1); parts.push(paint(sp, 0xB8955E));
+    parts.push(paint(T(new THREE.ConeGeometry(0.07, 0.3, 4), 0.38 * s, 2.5 * s, 0.1), 0xD9D2C2));
+  }
+  return merge(parts);
+}
+
+// team markers (for colour-blind readability): circle for blue, triangle for red
+export function markerGeo(team) {
+  const g = team === 'blue' ? new THREE.TorusGeometry(1.15, 0.09, 4, 28) : new THREE.TorusGeometry(1.3, 0.09, 4, 3);
+  g.rotateX(Math.PI / 2);
+  if (team !== 'blue') g.rotateY(Math.PI / 2);
+  return g;
+}
+
+// ---- neutral Lords (low-poly, original) ----------------------------------------
+export function nagaGeo() {
+  const parts = [];
+  const body = 0x8A3B24, belly = 0xE0A040, wing = 0xB5532E;
+  for (let i = 0; i < 7; i++) {
+    const r = 0.75 - i * 0.08; const g = new THREE.IcosahedronGeometry(r, 0);
+    g.translate(-i * 0.85, Math.sin(i * 0.9) * 0.45, Math.cos(i * 0.7) * 0.3); parts.push(paint(g, i % 2 ? body : 0x9C4429, 0.1));
+  }
+  const head = new THREE.BoxGeometry(1.3, 0.75, 0.8); head.translate(1.0, 0.45, 0); parts.push(paint(head, body, 0.1));
+  const jaw = new THREE.BoxGeometry(0.9, 0.25, 0.6); jaw.translate(1.35, 0.05, 0); parts.push(paint(jaw, belly));
+  for (const z of [-0.3, 0.3]) { const h = new THREE.ConeGeometry(0.12, 0.8, 4); h.rotateZ(0.9); h.translate(0.5, 1.05, z); parts.push(paint(h, 0xF2E6C8)); }
+  for (const z of [-0.33, 0.33]) parts.push(paint(T(new THREE.BoxGeometry(0.16, 0.12, 0.1), 1.35, 0.62, z * 1.25), 0xFFE04A));
+  for (const s of [-1, 1]) {
+    const w = new THREE.BufferGeometry();
+    w.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.5, s * 0.5, -1.6, 2.6, s * 3.4, -2.4, 0.4, s * 2.6, 0, 0.5, s * 0.5, -2.4, 0.4, s * 2.6, -1.6, 2.6, s * 3.4,
+      -0.4, 0.5, s * 0.5, -2.4, 0.4, s * 2.6, -1.4, 0.4, s * 0.5, -0.4, 0.5, s * 0.5, -1.4, 0.4, s * 0.5, -2.4, 0.4, s * 2.6], 3));
+    parts.push(paint(w, wing, 0.15));
+  }
+  const tail = new THREE.ConeGeometry(0.3, 1.6, 4); tail.rotateZ(Math.PI / 2); tail.translate(-6.4, 0.4, 0); parts.push(paint(tail, body));
+  for (let i = 0; i < 6; i++) { const sp = new THREE.ConeGeometry(0.14, 0.45, 4); sp.translate(-i * 0.85 + 0.2, 0.75 + Math.sin(i * 0.9) * 0.45 - i * 0.05, 0); parts.push(paint(sp, belly)); }
+  const g = merge(parts); g.rotateY(-Math.PI / 2); return g;
+}
+export function golemGeo() {
+  const parts = [];
+  const st = [0x6E6656, 0x5A5347, 0x7A7261], moss = 0x4F7F33;
+  const box = (w, h, d, x, y, z, c, rx = 0, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.rotateX(rx); g.rotateZ(rz); g.translate(x, y, z); parts.push(paint(g, c, 0.12)); };
+  box(0.9, 1.6, 0.9, -0.6, 0.8, 0, st[1]); box(0.9, 1.6, 0.9, 0.6, 0.8, 0, st[1]);
+  box(2.6, 2.2, 1.6, 0, 2.7, 0, st[0]); box(2.0, 0.5, 1.7, 0, 3.6, 0.05, moss);
+  box(1.0, 0.9, 1.0, 0, 4.25, 0.25, st[2]);
+  for (const z of [-0.2, 0.2]) box(0.15, 0.12, 0.05, z, 4.35, 0.77, 0xFFD34A);
+  box(0.8, 2.2, 0.8, -1.75, 2.4, 0.1, st[2], 0, 0.2); box(0.8, 2.2, 0.8, 1.75, 2.4, 0.1, st[2], 0, -0.2);
+  box(1.0, 1.0, 1.0, -2.0, 1.1, 0.15, st[0]); box(1.0, 1.0, 1.0, 2.0, 1.1, 0.15, st[0]);
+  for (const x of [-1, 1]) { const h = new THREE.ConeGeometry(0.25, 0.7, 4); h.translate(x * 1.1, 4.0, -0.4); parts.push(paint(h, 0xC9BFA8)); }
+  return merge(parts);
+}
+export function serpentGeo() {
+  const parts = [];
+  const sk = [0x2F8C8A, 0x267572];
+  for (let i = 0; i < 3; i++) {
+    const t = new THREE.TorusGeometry(1.25 - i * 0.12, 0.42 - i * 0.05, 5, 10, Math.PI); t.translate(-i * 2.5, 0, 0); parts.push(paint(t, sk[i % 2], 0.1));
+    const fin = new THREE.ConeGeometry(0.18, 0.7, 4); fin.translate(-i * 2.5, 1.6 - i * 0.1, 0); parts.push(paint(fin, 0x9FE0C8));
+  }
+  const neck = new THREE.CylinderGeometry(0.45, 0.55, 3.2, 6); neck.rotateZ(-0.35); neck.translate(1.9, 1.4, 0); parts.push(paint(neck, sk[0], 0.1));
+  const head = new THREE.BoxGeometry(1.6, 0.8, 0.95); head.rotateZ(-0.15); head.translate(2.9, 3.0, 0); parts.push(paint(head, sk[1], 0.1));
+  const jaw = new THREE.BoxGeometry(1.1, 0.25, 0.7); jaw.translate(3.25, 2.55, 0); parts.push(paint(jaw, 0xE6D7A8));
+  for (const z of [-0.4, 0.4]) parts.push(paint(T(new THREE.BoxGeometry(0.18, 0.14, 0.06), 3.25, 3.22, z * 1.2), 0xFFE04A));
+  for (let i = 0; i < 4; i++) { const f = new THREE.ConeGeometry(0.16, 0.6, 4); f.rotateZ(0.6); f.translate(2.5 - i * 0.35, 3.45 - i * 0.45, 0); parts.push(paint(f, 0x9FE0C8)); }
+  const g = merge(parts); g.rotateY(-Math.PI / 2); return g;
+}

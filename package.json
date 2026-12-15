@@ -1,0 +1,13 @@
+{
+  "name": "pulo-wira",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Pulo Wira: game strategi giliran di pulau tropis lowpoly (Three.js)",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  }
+}

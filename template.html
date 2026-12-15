@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Pulo Wira — Pulau (Three.js)</title>
+<meta name="claude:search" content="Pratinjau 3D game strategi giliran Pulo Wira di pulau tropis lowpoly, dibuat dengan Three.js. Peta grid 63x46 dengan laut luas menutup seluruh pulau dengan gunung berapi, sawah terasering, plato bertebing, sungai, teluk, dan tiga Lord netral. Pemain memilih satu dari enam hero pewayangan, menggerakkan pasukan di grid, lalu menyerang dengan animasi battle, skill, serangan balasan, dan lawan AI.">
+<style>
+  :root{--panel:#1B2433eb;--line:#F2D49B;--ink:#FFF8E7;--ink2:#B8C2D0;--gold:#F5B83D;--goldD:#C98A12;--blue:#2F7DF0;--red:#E04B3F}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#1E6F9F;font-family:"Nunito",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;color:var(--ink)}
+  #app,canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 55%,rgba(0,0,0,0) 55%,rgba(8,24,40,.36) 100%)}
+  button{font:800 14px system-ui;color:var(--ink);cursor:pointer}
+  .plate{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:7px 22px 8px;border-radius:14px;background:linear-gradient(#2a3548,#1B2433);border:2px solid var(--line);box-shadow:0 4px 0 #0d131c,0 8px 24px rgba(0,0,0,.35);text-align:center;pointer-events:none;z-index:3}
+  .plate h1{margin:0;font:900 24px/1 "Lilita One","Arial Black",system-ui;letter-spacing:2px;color:var(--gold);text-shadow:0 2px 0 #6b4a12}
+  .plate p{margin:3px 0 0;font-size:12px;font-weight:700;color:var(--ink2)}
+  .tools{position:fixed;right:max(16px,env(safe-area-inset-right));top:max(16px,env(safe-area-inset-top));display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:40vw;z-index:3}
+  .tools button,#hud button{min-width:48px;height:44px;padding:0 12px;border-radius:12px;border:2px solid var(--line);background:var(--panel);box-shadow:0 3px 0 #0d131c}
+  button:active{transform:translateY(2px);box-shadow:0 1px 0 #0d131c}
+  .tools button.off{opacity:.55}
+  #tileinfo{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(12px,env(safe-area-inset-top)) + 62px);padding:6px 12px;border-radius:10px;background:var(--panel);border:1.5px solid var(--line);font:700 13px system-ui;opacity:0;transition:opacity .2s;pointer-events:none;z-index:3}
+  #loading{position:fixed;inset:0;display:grid;place-items:center;background:#1E6F9F;font:800 18px system-ui;z-index:20}
+  #hud{display:none}#hud.on{display:block}
+  #turnbox{position:fixed;left:max(16px,env(safe-area-inset-left));top:max(16px,env(safe-area-inset-top));padding:8px 12px;border-radius:12px;background:var(--panel);border:2px solid var(--line);font:800 14px system-ui;z-index:3}
+  #turnbox small{display:block;color:var(--ink2);font-weight:700;font-size:12px;margin-top:2px}
+  #rightbar{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-end;gap:8px;z-index:3}
+  #btn-end{height:56px!important;padding:0 22px!important;background:linear-gradient(#F5B83D,#C98A12)!important;color:#2a1a05;border-color:#ffe2a0!important;font-size:16px}
+  #btn-end.pulse{animation:pulse 1s infinite}@keyframes pulse{50%{transform:scale(1.06)}}
+  #actions{display:none;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:min(560px,62vw)}#actions.on{display:flex}
+  #actions button{height:auto!important;min-height:48px;padding:6px 12px!important;text-align:left;line-height:1.15}
+  #actions button small{display:block;font-weight:700;font-size:12px;color:var(--ink2)}
+  #actions button.sel{background:linear-gradient(#33445E,#22304a)!important;border-color:var(--gold)!important;box-shadow:0 0 0 2px var(--gold),0 3px 0 #0d131c}
+  #actions button:disabled{opacity:.45}
+  #unitcard{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom));display:none;gap:10px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--panel);border:2px solid var(--line);max-width:min(360px,46vw);z-index:3}
+  #unitcard.on{display:flex}
+  #unitcard img{height:72px;width:auto;max-width:80px;object-fit:contain}
+  #unitcard b{font-size:15px}#unitcard small{display:block;color:var(--ink2);font-size:12px;font-weight:700}
+  #unitcard p{margin:3px 0 0;font-size:12px;font-weight:700;color:var(--ink2)}
+  .bar{height:8px;border-radius:5px;background:#0d131c;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;background:#4CD964;border-radius:5px;transition:width .2s}
+  /* battle overlay */
+  #battle{position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;transition:opacity .2s}
+  #battle.on{pointer-events:auto;opacity:1}
+  #battle .side{position:absolute;top:max(76px,calc(env(safe-area-inset-top) + 70px));display:flex;gap:10px;align-items:center;padding:8px 12px;border-radius:14px;background:var(--panel);border:2px solid var(--line);width:min(340px,44vw)}
+  #b-left{left:max(16px,env(safe-area-inset-left))}#b-right{right:max(16px,env(safe-area-inset-right));flex-direction:row-reverse;text-align:right}
+  #battle .side img{height:60px;width:auto;max-width:64px;object-fit:contain}
+  #battle .side div{flex:1;min-width:0}
+  #battle .side b{font-size:15px}#battle .side em{font-style:normal;font-size:11px;font-weight:800;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--gold);color:#2a1a05}
+  #battle .side .bar{height:12px}#battle .side span{font-size:12px;font-weight:800;color:var(--ink2)}
+  #battle .side.blue{border-color:#7DB4FF}#battle .side.red{border-color:#FF9A8F}#battle .side.neutral{border-color:var(--gold)}
+  #battle .skip{position:absolute;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);padding:8px 16px;border-radius:12px;background:var(--panel);border:1.5px solid var(--line);font:800 13px system-ui;color:var(--ink2)}
+  #b-banner{position:fixed;left:50%;top:34%;transform:translate(-50%,-50%) scale(.6);opacity:0;font:900 34px/1 "Lilita One","Arial Black",system-ui;color:var(--gold);text-shadow:0 3px 0 #6b4a12,0 0 18px rgba(0,0,0,.5);pointer-events:none;z-index:6;transition:all .25s;white-space:nowrap}
+  #b-banner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}#b-banner.hero{color:#FFF8E7}
+  #b-reason{position:fixed;left:50%;top:58%;transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:var(--panel);border:1.5px solid var(--line);font:800 14px system-ui;opacity:0;transition:opacity .2s;z-index:6;pointer-events:none}
+  #b-reason.show{opacity:1}
+  #wipe{position:fixed;inset:-20%;pointer-events:none;z-index:4;background:linear-gradient(105deg,transparent 30%,rgba(62,142,63,.9) 40%,rgba(143,209,79,.95) 50%,rgba(232,246,243,.9) 56%,transparent 66%);transform:translateX(-120%)}
+  #wipe.go{animation:wipe .7s ease-in-out}@keyframes wipe{to{transform:translateX(120%)}}
+  #floaters{position:fixed;inset:0;pointer-events:none;z-index:7}
+  .fl{position:absolute;left:0;top:0;font:900 26px/1 system-ui;color:#fff;-webkit-text-stroke:5px #1a0d05;paint-order:stroke fill;white-space:nowrap}
+  .fl.crit{color:#FFD34A;font-size:32px}.fl.small{font-size:18px}.fl.heal{color:#4CD964}.fl.def{color:#9fd3ff;font-size:16px}
+  .fl.adv{color:#FFD34A;font-size:20px}.fl.bad{color:#FF9A8F;font-size:20px}.fl.ko{color:#ddd;font-size:20px}
+  /* hero pick */
+  #pick{position:fixed;inset:0;display:none;place-items:center;background:rgba(10,20,32,.55);backdrop-filter:blur(3px);z-index:10;overflow:auto;padding:16px}
+  #pick.on{display:grid}
+  #pick .box{width:min(980px,100%);padding:18px;border-radius:18px;background:#1B2433f2;border:2px solid var(--line)}
+  #pick h2{margin:0 0 4px;font:900 26px "Lilita One","Arial Black",system-ui;color:var(--gold)}#pick p{margin:0 0 14px;color:var(--ink2);font-weight:700;font-size:14px}
+  #pick .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:10px}
+  #pick .cards button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px;border-radius:14px;border:2px solid #33445E;background:linear-gradient(#2a3548,#1B2433);text-align:center}
+  #pick .cards button:hover,#pick .cards button:focus-visible{border-color:var(--gold);outline:none}
+  #pick img{height:120px;width:auto;max-width:100%;object-fit:contain}
+  #pick b{font-size:16px}#pick small{font-size:12px;font-weight:700;color:var(--ink2)}#pick small.sk{color:#F2D49B}
+  #toast{position:fixed;left:50%;bottom:calc(max(16px,env(safe-area-inset-bottom)) + 70px);transform:translateX(-50%);display:none;gap:8px;align-items:center;padding:10px 12px;border-radius:14px;background:var(--panel);border:2px solid var(--line);z-index:8;font-weight:800;font-size:14px}
+  #toast.on{display:flex}#toast button{height:40px;padding:0 12px;border-radius:10px;border:2px solid var(--line);background:#33445E}
+  #result{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);display:none;padding:18px 26px;border-radius:18px;background:var(--panel);border:2px solid var(--gold);font:900 24px "Lilita One",system-ui;color:var(--gold);z-index:9}#result.on{display:block}
+  @media (max-width:700px),(max-height:500px){.plate{display:none}#turnbox{max-width:calc(100vw - 240px);font-size:13px;padding:6px 10px}#turnbox small{display:none}#unitcard{max-width:calc(100vw - 32px);bottom:auto;top:calc(max(16px,env(safe-area-inset-top)) + 58px)}#unitcard img{height:52px}#b-banner{font-size:24px}.tools{max-width:60vw}.tools button{height:40px;min-width:44px;padding:0 9px;font-size:13px}#battle .side{width:calc(50vw - 24px)}#battle .side img{display:none}#actions{max-width:calc(100vw - 32px)}}
+  #rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:#1B2433;z-index:30;font:800 18px system-ui}
+  #rotate div{max-width:280px}#rotate svg{display:block;margin:0 auto 12px;width:72px;height:72px;animation:rot 2s ease-in-out infinite}@keyframes rot{50%{transform:rotate(-90deg)}}
+  #rotate small{display:block;margin-top:8px;color:var(--ink2);font-weight:700;font-size:14px}
+  @media (orientation:portrait) and (max-width:900px){#rotate{display:grid}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="rotate"><div><svg viewBox="0 0 24 24" fill="none" stroke="#F5B83D" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>Putar HP ke posisi landscape<small>Pulo Wira dimainkan dalam mode landscape.</small></div></div>
+<div class="vig"></div>
+<div id="wipe"></div>
+<div id="loading">Membangun pulau…</div>
+<div class="plate"><h1>PULO WIRA</h1><p>Peta 63×46 · pratinjau</p></div>
+<div id="tileinfo"></div>
+<div class="tools">
+  <button id="btn-grid">Grid</button>
+  <button id="btn-q">HD</button>
+  <button id="btn-home">Pusat</button>
+</div>
+<div id="hud">
+  <div id="turnbox"><span id="turninfo">Giliran 1 · Biru</span><small>Ketuk unit biru, petak biru untuk gerak, musuh merah untuk serang</small></div>
+  <div id="unitcard"></div>
+  <div id="rightbar">
+    <div id="actions"></div>
+    <div style="display:flex;gap:8px"><button id="btn-anim">Animasi: Lengkap</button><button id="btn-end">Akhiri giliran</button></div>
+  </div>
+</div>
+<div id="battle"><div class="side" id="b-left"></div><div class="side" id="b-right"></div><div class="skip">Ketuk untuk lewati</div></div>
+<div id="b-banner"></div>
+<div id="b-reason"></div>
+<div id="floaters"></div>
+<div id="toast">Sering dilewati. Pakai animasi Cepat? <button id="toast-yes">Cepat</button><button id="toast-no">Tetap</button></div>
+<div id="result"></div>
+<div id="pick"><div class="box"><h2>Pilih hero</h2><p>Satu hero utama untuk pasukan biru. Statistik dan skill sesuai brief (kode v4).</p><div class="cards"></div></div></div>
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>

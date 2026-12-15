@@ -1,0 +1,268 @@
+// Pulo Wira — Mode Standar island: whole island + sea is the 18x14 board.
+import { makeSimplex } from './noise.js';
+
+const N = makeSimplex(1945);
+const N2 = makeSimplex(17081945);
+
+export const TILE = 3;
+export const SC = 1.3; // island scale vs v3
+export const HS = 1.5; // highland scale (volcano, terraces, mesa)
+export const COLS = 63, ROWS = 46;
+export const MID = 31; // mirror column
+export const X0 = -90.5, Z0 = -70;
+export const AXIS = 4; // world x of the mirror axis (centre of column MID)
+export const FORTS = { blue: [15, 27], red: [47, 27] };
+export const LORD_TILES = { nagaGunung: [31, 14], lordDarat: [31, 25], monsterBanyu: [31, 33] };
+export const mirrorC = (c) => 2 * MID - c;
+
+export const VOLCANO = [4, -28];
+export const TERRACE = [-41, -16];
+export const MESA = [49, -16];
+export const BAY = [4, 40];
+const RIVERS = [
+  [[-7, -3], [-10.5, 3], [-8, 14], [-2, 27], [0.5, 36]],
+  [[15, -3], [18.5, 3], [16, 14], [10, 27], [7.5, 36]],
+];
+const lv = (pts) => pts.map(([x, z]) => [VOLCANO[0] + x * HS, VOLCANO[1] + z * HS]);
+export const LAVA = [lv([[2.5, 3.5], [5, 8.5], [7, 12.5]]), lv([[-2.5, 3.5], [-5, 8.5], [-7, 12.5]])];
+
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+function segDist(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax, vz = bz - az; const t = clamp(((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz), 0, 1);
+  return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
+}
+function polyDist(px, pz, pts) { let d = 1e9; for (let i = 0; i < pts.length - 1; i++) d = Math.min(d, segDist(px, pz, ...pts[i], ...pts[i + 1])); return d; }
+
+export const inGrid = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS;
+export function tileCenter(c, r) { return [X0 + c * TILE + TILE / 2, Z0 + r * TILE + TILE / 2]; }
+export function worldToTile(x, z) {
+  const c = Math.floor((x - X0) / TILE), r = Math.floor((z - Z0) / TILE);
+  return inGrid(c, r) ? [c, r] : null;
+}
+
+// ---- river tiles (fixed before heights) ---------------------------------------
+const riverSet = new Set();
+for (const pl of RIVERS) for (let i = 0; i < pl.length - 1; i++) {
+  const [ax, az] = pl[i], [bx, bz] = pl[i + 1]; const L = Math.hypot(bx - ax, bz - az);
+  let prev = null;
+  for (let s = 0; s <= L; s += 0.5) {
+    const t = worldToTile(ax + (bx - ax) * s / L, az + (bz - az) * s / L); if (!t) continue;
+    if (prev && prev[0] !== t[0] && prev[1] !== t[1]) riverSet.add(prev[0] + ',' + t[1]);
+    riverSet.add(t[0] + ',' + t[1]); prev = t;
+  }
+}
+export const isRiver = (c, r) => riverSet.has(c + ',' + r);
+function tileField(x, z, pred) {
+  const u = (x - X0) / TILE - 0.5, v = (z - Z0) / TILE - 0.5;
+  const i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0;
+  const g = (i, j) => (pred(clamp(i, 0, COLS - 1), clamp(j, 0, ROWS - 1)) ? 1 : 0);
+  return mix(mix(g(i0, j0), g(i0 + 1, j0), fu), mix(g(i0, j0 + 1), g(i0 + 1, j0 + 1), fu), fv);
+}
+
+// ---- height field ---------------------------------------------------------------
+export function rawHeight(x, z) {
+  const mx = Math.abs(x - AXIS); // mirrored noise -> fair, symmetric coastline
+  let d = Math.hypot((x - AXIS) / 68, (z - 1.3) / 52);
+  d += 0.13 * N.fbm(mx * 0.023 + 3.1, z * 0.023 - 1.7, 4) + 0.05 * N.fbm(mx * 0.07, z * 0.07, 2);
+  d += 0.95 * Math.exp(-((x - BAY[0]) ** 2) / 330 - ((z - BAY[1]) ** 2) / 220);
+  d += 0.3 * Math.exp(-((mx - 54) ** 2) / 110 - ((z + 30) ** 2) / 110);
+  const land = sstep(1.03, 0.85, d);
+  let h = -5.5 + land * 7.2 - sstep(0.98, 1.3, d) * 3.5 - sstep(1.2, 1.8, d) * 6;
+  if (h < 0.3) h = 0.3 - (0.3 - h) * 1.5;
+  h += (N.fbm(mx * 0.031, z * 0.031, 4) * 0.5 + 0.5) * 1.6 * land * land;
+
+  const dv0 = Math.hypot(x - VOLCANO[0], z - VOLCANO[1]);
+  const dv = dv0 * (1 + 0.07 * N.n2(Math.atan2(z - VOLCANO[1], Math.abs(x - VOLCANO[0])) * 2, 0.5));
+  if (dv < 22 * HS) {
+    const VR = 19 * HS, VH = 25;
+    const t = Math.max(0, 1 - dv / VR);
+    let cone = VH * Math.pow(t, 1.45) + (N.ridge(mx * 0.08, z * 0.08, 3) - 0.6) * 4 * t;
+    const rim = 4.6;
+    if (dv < rim) cone = VH * Math.pow(1 - rim / VR, 1.45) - (rim - dv) * 1.35;
+    h += cone;
+  }
+  const dm = Math.hypot(x - MESA[0], (z - MESA[1]) * 1.1) * (1 + 0.1 * N.fbm(x * 0.06, z * 0.06, 2));
+  h += sstep(10.5 * HS, 8.8 * HS, dm) * (7.5 + N.fbm(x * 0.12, z * 0.12, 2) * 0.7);
+  h += sstep(4.5 * HS, 3.2 * HS, Math.hypot(x - MESA[0] - 3, z - MESA[1] + 3)) * 3;
+  const dt = Math.hypot(x - TERRACE[0], (z - TERRACE[1]) * 1.1) + N.fbm(x * 0.045, z * 0.045, 2) * 3.5;
+  const hill = 8.1 * sstep(12.5 * HS, 2.5, dt);
+  if (hill > 0.01) { const q = hill / 0.9, fl = Math.floor(q), fr = q - fl; h += (fl + sstep(0.62, 1, fr)) * 0.9; }
+  for (const [ix, iz, r] of [[-59, 31, 4], [-53, -42, 3.5], [-12, 54, 3], [-82, -8, 5], [-73, -60, 4], [-37, 62, 4.5], [-84, 52, 3.5], [-96, 22, 3], [-28, -70, 3.5]]) for (const sx of [ix, 2 * AXIS - ix]) {
+    const di = Math.hypot(x - sx, z - iz) + N.fbm(mx * 0.2, z * 0.2, 2) * 1.4;
+    if (di < r + 6) h = Math.max(h, mix(-9, 3, sstep(r + 6, r * 0.3, di)) + N.ridge(mx * 0.3, z * 0.3, 2) * 1.6 * sstep(r, 0, di));
+  }
+  const wi = tileField(x, z, isRiver);
+  if (wi > 0) h = mix(h, Math.min(h, -1.5), sstep(0.42, 0.72, wi));
+  return h;
+}
+
+export const GRID = { x0: -110, z0: -88, cell: 0.6, nx: 380, nz: 290 };
+let HG = null;
+export function buildHeightGrid() {
+  const { x0, z0, cell, nx, nz } = GRID;
+  HG = new Float32Array((nx + 1) * (nz + 1));
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) HG[j * (nx + 1) + i] = rawHeight(x0 + i * cell, z0 + j * cell);
+  return HG;
+}
+export function heightGrid() { return HG; }
+export function heightAt(x, z) {
+  const { x0, z0, cell, nx, nz } = GRID;
+  const u = clamp((x - x0) / cell, 0, nx - 1e-4), v = clamp((z - z0) / cell, 0, nz - 1e-4);
+  const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, w = nx + 1;
+  const a = HG[j * w + i], b = HG[j * w + i + 1], c = HG[(j + 1) * w + i], d = HG[(j + 1) * w + i + 1];
+  if (fu + fv <= 1) return a + (b - a) * fu + (c - a) * fv;
+  return d + (c - d) * (1 - fu) + (b - d) * (1 - fv);
+}
+
+// ---- tile classification ----------------------------------------------------------
+export const MAP = [];
+export function tileAt(c, r) { return inGrid(c, r) ? MAP[r][c] : null; }
+export function classify() {
+  MAP.length = 0;
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      const [cx, cz] = tileCenter(c, r);
+      let sum = 0, wet = 0, mn = 1e9, mxh = -1e9;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+        const h = heightAt(cx + i * TILE * 0.2, cz + j * TILE * 0.2); sum += h; if (h < -0.15) wet++; else { mn = Math.min(mn, h); mxh = Math.max(mxh, h); }
+      }
+      const m = sum / 25;
+      let t = 'S';
+      const dv = Math.hypot(cx - VOLCANO[0], cz - VOLCANO[1]);
+      const dt = Math.hypot(cx - TERRACE[0], (cz - TERRACE[1]) * 1.1);
+      if (isRiver(c, r) || wet > 12) t = 'W';
+      else if (dv < 9) t = 'G';
+      else if (dt < 11 * HS && m > 0.9) t = 'T';
+      else if (m > 4.2 || mxh - mn > 4.5) t = 'H';
+      else if (m < 1.1 && wet > 0) t = 'P';
+      else if (Math.hypot(cx - AXIS, cz - 4) < 14) t = 'K';
+      else if (N2.fbm(Math.abs(c - MID) * 0.25 + 0.3, r * 0.25, 2) > 0.2) t = 'A';
+      row.push(t);
+    }
+    MAP.push(row);
+  }
+  const set = (c, r, t) => { MAP[r][c] = t; };
+  for (const [c, r] of [FORTS.blue, FORTS.red]) set(c, r, 'F');
+  const vill = [[11, 13], [16, 26], [18, 15], [10, 26], [15, 19], [20, 22], [6, 20], [21, 8]].map(([c, r]) => [MID - Math.round((24 - c) * SC), Math.floor(((-52.5 + 3 * r) * SC - Z0) / TILE)]);
+  const villages = [];
+  for (const [vc, vr] of vill) {
+    let best = null, bd = 1e9;
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < MID; c++) {
+      const t = MAP[r][c], tm = MAP[r][mirrorC(c)];
+      if (!'SAKP'.includes(t) || !'SAKP'.includes(tm)) continue;
+      if (villages.some(([a, b]) => Math.abs(a - c) + Math.abs(b - r) < 2)) continue;
+      const d = Math.abs(c - vc) + Math.abs(r - vr); if (d < bd) { bd = d; best = [c, r]; }
+    }
+    if (best) { set(best[0], best[1], 'D'); set(mirrorC(best[0]), best[1], 'D'); villages.push(best); }
+  }
+  const road = (from, to) => {
+    const key = (c, r) => c + ',' + r; const dist = new Map([[key(...from), 0]]); const prev = new Map(); const open = [[0, ...from]];
+    const cost = (t) => ({ S: 1, K: 1, P: 1.2, A: 2.5, D: 0.8, F: 0.8, R: 0.4, B: 0.4, T: 4, H: 4, W: 6, G: 99 }[t]);
+    while (open.length) {
+      open.sort((a, b) => a[0] - b[0]); const [d, c, r] = open.shift();
+      if (c === to[0] && r === to[1]) break;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = c + dc, nr = r + dr; if (!inGrid(nc, nr) || nc > MID) continue;
+        const t = MAP[nr][nc]; if (t === 'W' && !isRiver(nc, nr)) continue;
+        const nd = d + cost(t); if (nd < (dist.get(key(nc, nr)) ?? 1e9)) { dist.set(key(nc, nr), nd); prev.set(key(nc, nr), [c, r]); open.push([nd, nc, nr]); }
+      }
+    }
+    let cur = to; const path = [];
+    while (cur && !(cur[0] === from[0] && cur[1] === from[1])) { path.push(cur); cur = prev.get(key(...cur)); }
+    for (const [c, r] of path) for (const [mc, mr] of [[c, r], [mirrorC(c), r]]) {
+      const t = MAP[mr][mc];
+      if (t === 'W') MAP[mr][mc] = 'B'; else if (!'DFBG'.includes(t)) MAP[mr][mc] = 'R';
+    }
+  };
+  road(FORTS.blue, LORD_TILES.lordDarat);
+  for (const v of villages.slice(0, 5)) road(FORTS.blue, v);
+  MAP[LORD_TILES.lordDarat[1]][LORD_TILES.lordDarat[0]] = 'K';
+  return MAP;
+}
+
+// ---- colours ----------------------------------------------------------------------
+export const PAL = {
+  deep: 0x1E6F9F, shallow: 0x3FA7C9, foam: 0xE8F6F3,
+  sand: 0xF2D49B, sandShade: 0xD9B36C, wetSand: 0xD8BC84,
+  grassL: 0x8FD14F, grassM: 0x5DB04B, grassD: 0x3E8E3F, forest: 0x2E7D4F,
+  dry: 0xC79A5B, dryD: 0x9C7240, cliff: 0x8A6240, rockWarm: 0xA08B72,
+  ash: 0x5E514A, ashD: 0x3F3633,
+  road: 0xD9B36C, paddy: 0x8CC63F, paddyWater: 0x5E9E8A, riser: 0x4F7F33,
+  fort: 0xBDB3A2, village: 0xD8C48E, seabed: 0xC9AE78,
+};
+
+export function terrainColor(x, z, h, ny, out, hexToLin) {
+  const slope = 1 - ny;
+  const mx = Math.abs(x - AXIS);
+  const nv = N2.fbm(mx * 0.09, z * 0.09, 3);
+  const nf = N2.n2(x * 0.6, z * 0.6);
+  let col = natural(x, z, h, slope, nv), jitter = 0.05;
+  const tt = worldToTile(x, z);
+  if (tt && h > -0.3) {
+    const [c, r] = tt; const t = MAP[r][c];
+    const lx = (x - (X0 + c * TILE + TILE / 2)) / TILE, lz = (z - (Z0 + r * TILE + TILE / 2)) / TILE;
+    if (t === 'D' && Math.abs(lx) < 0.36 && Math.abs(lz) < 0.36) col = PAL.village;
+    if (t === 'F' && Math.abs(lx) < 0.4 && Math.abs(lz) < 0.4) { col = PAL.fort; jitter = 0.03; }
+    if (t === 'K' && slope < 0.4 && h > 0.6) col = nv > 0.1 ? PAL.dryD : (nv > -0.2 ? PAL.dry : 0xB88C52);
+    if (t === 'A' && slope < 0.45 && h > 0.6) col = nv > 0 ? 0x4E9C3E : 0x469237;
+    if (t === 'R' || t === 'B' || t === 'F' || t === 'D') {
+      const rd = (q) => q === 'R' || q === 'B' || q === 'F' || q === 'D';
+      const W = rd(tileAt(c - 1, r)), E = rd(tileAt(c + 1, r)), Nn = rd(tileAt(c, r - 1)), Ss = rd(tileAt(c, r + 1));
+      const w = 0.2;
+      const onH = Math.abs(lz) < w && ((lx <= 0 && W) || (lx >= 0 && E) || Math.abs(lx) < w);
+      const onV = Math.abs(lx) < w && ((lz <= 0 && Nn) || (lz >= 0 && Ss) || Math.abs(lz) < w);
+      if ((onH || onV) && slope < 0.5 && t !== 'F') { col = PAL.road; jitter = 0.03; }
+    }
+  }
+  const glow = lavaGlow(x, z, h);
+  hexToLin(col, out);
+  const j = 1 + nf * jitter; out[0] *= j; out[1] *= j; out[2] *= j;
+  if (glow > 0) { out[0] = mix(out[0], 1.0, glow); out[1] = mix(out[1], 0.18, glow); out[2] = mix(out[2], 0.02, glow); }
+  return glow;
+}
+
+function natural(x, z, h, slope, nv) {
+  const dv = Math.hypot(x - VOLCANO[0], z - VOLCANO[1]);
+  const dm = Math.hypot(x - MESA[0], (z - MESA[1]) * 1.1);
+  const dt = Math.hypot(x - TERRACE[0], (z - TERRACE[1]) * 1.1);
+  if (h < -0.35) return h < -3 ? 0xB79A63 : PAL.seabed;
+  if (h < 0.55 && slope < 0.45) return h < 0.12 ? PAL.wetSand : (slope > 0.2 ? PAL.sandShade : PAL.sand);
+  if (dv < 17 * HS && h > 3) {
+    if (dv < 5) return slope > 0.35 ? PAL.ashD : 0x4A3D38;
+    const veg = sstep(12, 6, h) * sstep(0.45, 0.2, slope) * (nv > -0.15 ? 1 : 0.3);
+    if (veg > 0.6) return h > 7 ? PAL.grassD : 0x47943C;
+    if (slope > 0.5) return nv > 0 ? PAL.ash : PAL.ashD;
+    return h > 12 ? 0x6E5D53 : (nv > 0.1 ? 0x7A6558 : PAL.ash);
+  }
+  if (dt < 12 * HS && h > 0.9) {
+    if (slope > 0.3) return PAL.riser;
+    const tier = Math.floor(h / 0.9);
+    return (tier + (nv > 0.25 ? 1 : 0)) % 3 === 0 ? PAL.paddyWater : (tier % 2 ? PAL.paddy : 0x7DBA38);
+  }
+  if (slope > 0.62) {
+    const band = ((Math.floor(h / 0.8 + nv * 0.6) % 3) + 3) % 3;
+    if (dm < 13 * HS) return [PAL.rockWarm, PAL.cliff, 0xB59A78][band];
+    return [0x8F8475, 0x6F665B, 0x9E927F][band];
+  }
+  if (slope > 0.42) return dm < 13 * HS ? 0x7E9A45 : (nv > 0 ? 0x6F8F3E : 0x6F665B);
+  if (dm < 11 * HS && h > 5) return nv > 0.1 ? PAL.grassM : PAL.grassD;
+  if (nv > 0.4) return PAL.dry;
+  if (h > 3.5) return nv > 0 ? PAL.grassD : 0x47943C;
+  if (nv > 0.05) return PAL.grassM;
+  if (nv < -0.3) return PAL.grassD;
+  return PAL.grassL;
+}
+
+function lavaGlow(x, z, h) {
+  const dv = Math.hypot(x - VOLCANO[0], z - VOLCANO[1]);
+  let g = 0;
+  if (dv < 4.4) g = sstep(18.5, 16.5, h) * 0.95;
+  for (const p of LAVA) {
+    const d = polyDist(x, z, p) + N.n2(x * 0.5, z * 0.5) * 0.3;
+    if (h > 3.5) g = Math.max(g, sstep(0.65, 0.18, d) * 0.85 * sstep(3.5, 7, h));
+  }
+  return g;
+}
