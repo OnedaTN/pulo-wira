@@ -65,13 +65,25 @@ function tileField(x, z, pred) {
 }
 
 // ---- height field ---------------------------------------------------------------
+const SEA_ARMS = [
+  [62, -2, 260, 12, 0.75],  // long strait cutting in from each side
+  [44, -4, 60, 9, 0.35],
+  [26, -48, 70, 90, 0.5],   // north coves between volcano and highlands
+  [58, -36, 50, 60, 0.3],
+  [38, 42, 60, 50, 0.45],   // south coves -> capes beside the central bay
+  [66, 30, 40, 40, 0.3],
+];
+const SANDBARS = [ // [ax, az, bx, bz] in mirrored x (mx), shallow walkable sand
+  [62, 24, 80, 34], [30, 50, 34, 60],
+];
 export function rawHeight(xw, zw) {
   const x = ox(xw), z = oz(zw);
   const mx = Math.abs(x - AXIS); // mirrored noise -> fair, symmetric coastline
   let d = Math.hypot((x - AXIS) / 68, (z - 1.3) / 52);
-  d += 0.13 * N.fbm(mx * 0.023 + 3.1, z * 0.023 - 1.7, 4) + 0.05 * N.fbm(mx * 0.07, z * 0.07, 2);
+  d += 0.16 * N.fbm(mx * 0.023 + 3.1, z * 0.023 - 1.7, 4) + 0.08 * N.fbm(mx * 0.08, z * 0.08, 3);
   d += 0.95 * Math.exp(-((x - BAY[0]) ** 2) / 330 - ((z - BAY[1]) ** 2) / 220);
-  d += 0.3 * Math.exp(-((mx - 54) ** 2) / 110 - ((z + 30) ** 2) / 110);
+  // maritime coast: side straits (selat), north coves, south capes (tanjung)
+  for (const [cx, cz, sx, sz, a] of SEA_ARMS) d += a * Math.exp(-((mx - cx) ** 2) / sx - ((z - cz) ** 2) / sz);
   const land = sstep(1.03, 0.85, d);
   let h = -5.5 + land * 7.2 - sstep(0.98, 1.3, d) * 3.5 - sstep(1.2, 1.8, d) * 6;
   if (h < 0.3) h = 0.3 - (0.3 - h) * 1.5;
@@ -93,7 +105,11 @@ export function rawHeight(xw, zw) {
   const dt = Math.hypot(x - T0[0], (z - T0[1]) * 1.1) + N.fbm(x * 0.045, z * 0.045, 2) * 3.5;
   const hill = 8.1 * sstep(12.5 * HS, 2.5, dt);
   if (hill > 0.01) { const q = hill / 0.9, fl = Math.floor(q), fr = q - fl; h += (fl + sstep(0.62, 1, fr)) * 0.9; }
-  for (const [ix, iz, r] of [[-59, 31, 4], [-53, -42, 3.5], [-12, 54, 3], [-82, -8, 5], [-73, -60, 4], [-37, 62, 4.5], [-84, 52, 3.5], [-96, 22, 3], [-28, -70, 3.5]]) for (const sx of [ix, 2 * AXIS - ix]) {
+  for (const [ax, az, bx, bz] of SANDBARS) {
+    const sd = segDist(mx, z, ax, az, bx, bz) + N.n2(mx * 0.3, z * 0.3) * 0.6;
+    if (sd < 4.5) h = Math.max(h, mix(-4, 0.42, sstep(4.5, 1.6, sd)));
+  }
+  for (const [ix, iz, r] of [[AXIS - 84, 36, 7], [AXIS - 34, 64, 6], [-59, 31, 4], [-53, -42, 3.5], [-12, 54, 3], [-82, -8, 5], [-73, -60, 4], [-37, 62, 4.5], [-84, 52, 3.5], [-96, 22, 3], [-28, -70, 3.5]]) for (const sx of [ix, 2 * AXIS - ix]) {
     const di = Math.hypot(x - sx, z - iz) + N.fbm(mx * 0.2, z * 0.2, 2) * 1.4;
     if (di < r + 6) h = Math.max(h, mix(-9, 3, sstep(r + 6, r * 0.3, di)) + N.ridge(mx * 0.3, z * 0.3, 2) * 1.6 * sstep(r, 0, di));
   }
