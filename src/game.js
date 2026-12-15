@@ -1047,7 +1047,7 @@ export function initGame(ctx) {
     for (const p of parts) if (p.life > 0) { p.life -= dt * slowmo; p.v.y -= 18 * dt; p.m.position.addScaledVector(p.v, dt); p.m.material.opacity = Math.min(1, p.life * 2); if (p.life <= 0) p.m.visible = false; }
     for (const u of units) {
       if (u.dead) continue;
-      const fly = isFly(u) ? 0.6 + Math.sin(t * 2 + u.bob) * 0.12 : u.T.water || u.T.boat ? Math.sin(t * 1.6 + u.bob) * 0.06 : 0;
+      const fly = isFly(u) && !u.T.hero ? 0.6 + Math.sin(t * 2 + u.bob) * 0.12 : u.T.water || u.T.boat ? Math.sin(t * 1.6 + u.bob) * 0.06 : 0;
       if (!u.T.model) { u.vis.position.y = fly + (battleOn ? u.vis.position.y * 0 : 0); camDir.subVectors(camera.position, u.g.position); u.vis.rotation.y = Math.atan2(camDir.x, camDir.z); }
       else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
       if (u.mixer) { u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }

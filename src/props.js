@@ -115,29 +115,54 @@ function prism(w, h, d) { // gable roof, ridge along X
 
 // rumah kayu panggung jaman kerajaan: teak walls, wooden shutters, hipped (limasan) roof of ijuk thatch or terracotta
 export function houseGeo(roofHex = 0x5A4630, wallHex = 0x9A6238) {
+  // rumah panggung: stone footings, tall timber stilts, woven bamboo walls, veranda, layered thatched gable roof
   const parts = [], B = (w, h, d, x, y, z, c, j = 0) => parts.push(paint(T(new THREE.BoxGeometry(w, h, d), x, y, z), c, j));
-  const legH = 0.5, fy = legH + 0.06, wood = 0x6E4325, dark = 0x4A2C17;
-  for (const x of [-0.85, 0, 0.85]) for (const z of [-0.6, 0.6]) B(0.14, legH, 0.14, x, legH / 2, z, wood);
-  B(2.0, 0.12, 1.5, 0, fy, 0, 0x8A5530);
-  const wy = fy + 0.06, wh = 0.9;
-  B(1.8, wh, 1.3, 0, wy + wh / 2, 0, wallHex, 0.06);
-  for (let i = 1; i < 5; i++) B(1.82, 0.03, 1.32, 0, wy + i * (wh / 5), 0, 0x7E4E2B);      // plank seams
-  for (const x of [-0.9, 0.9]) for (const z of [-0.65, 0.65]) B(0.1, wh, 0.1, x, wy + wh / 2, z, dark);
-  B(0.42, 0.66, 0.05, 0.35, wy + 0.33, 0.67, dark);                                       // door
-  B(0.5, 0.08, 0.07, 0.35, wy + 0.71, 0.68, 0x8A5530);
-  for (const [x, z, ry] of [[-0.45, 0.67, 0], [0.91, -0.1, 1], [-0.91, -0.1, 1]]) {      // wooden shutters
-    const w = new THREE.BoxGeometry(0.36, 0.28, 0.05); if (ry) w.rotateY(Math.PI / 2); w.translate(x, wy + 0.55, z); parts.push(paint(w, 0x3B2414));
-    const f = new THREE.BoxGeometry(0.44, 0.05, 0.07); if (ry) f.rotateY(Math.PI / 2); f.translate(x, wy + 0.71, z); parts.push(paint(f, 0x8A5530));
+  const red = roofHex !== 0x5A4630;
+  const wood = 0x5E3B22, woodL = 0x7A5130, stone = 0x8C877C;
+  const bamboo = red ? 0xC9A46A : 0xB8955C, bambooD = red ? 0xA9844E : 0x987642;
+  const thatch = red ? 0x8E4B2A : 0x6B5434, thatchL = red ? 0xA85E36 : 0x84694A, thatchD = red ? 0x6E3820 : 0x4E3C25;
+  const legH = 0.95, fy = legH + 0.06;
+  for (const x of [-0.85, 0, 0.85]) for (const z of [-0.6, 0.6, 1.15]) { B(0.24, 0.14, 0.24, x, 0.07, z, stone, 0.1); B(0.11, legH - 0.1, 0.11, x, 0.1 + (legH - 0.1) / 2, z, wood, 0.05); }
+  for (const z of [-0.6, 0.6]) B(1.9, 0.06, 0.06, 0, 0.45, z, wood);                       // cross braces
+  B(2.0, 0.1, 2.0, 0, fy, 0.27, woodL, 0.05);                                              // floor incl. veranda
+  for (let i = 0; i < 9; i++) B(0.03, 0.02, 2.0, -0.9 + i * 0.225, fy + 0.055, 0.27, 0x6A4428);   // floor planks
+  const wy = fy + 0.05, wh = 1.0;
+  // woven bamboo walls: alternating vertical slats give a gedek texture
+  for (const [len, ax, off] of [[1.8, 'x', -0.62], [1.8, 'x', 0.62], [1.24, 'z', -0.9], [1.24, 'z', 0.9]]) {
+    const n = Math.round(len / 0.1);
+    for (let k = 0; k < n; k++) {
+      const t = -len / 2 + (k + 0.5) * (len / n), c = k % 2 ? bamboo : bambooD;
+      if (ax === 'x') { if (off > 0 && t > 0.15 && t < 0.6) continue; B(len / n, wh, 0.05, t, wy + wh / 2, off, c, 0.04); }
+      else B(0.05, wh, len / n, off, wy + wh / 2, t, c, 0.04);
+    }
+    for (const yy of [0.04, 0.5, 0.96]) { if (ax === 'x') B(len + 0.04, 0.05, 0.07, 0, wy + yy, off, wood); else B(0.07, 0.05, len + 0.04, off, wy + yy, 0, wood); }
   }
-  for (let i = 0; i < 3; i++) B(0.5, 0.07, 0.22, 0.35, fy - 0.1 - i * 0.16, 0.92 + i * 0.2, 0x7A4A28);  // steps
-  // limasan roof: 4-sided pyramid frustum + ridge, thick eaves
-  const roof = new THREE.CylinderGeometry(0.35, 1.75, 0.95, 4, 1); roof.rotateY(Math.PI / 4); roof.scale(1.25, 1, 0.95); roof.translate(0, wy + wh + 0.47, 0);
-  parts.push(paint(roof, roofHex, 0.08));
-  const eave = new THREE.CylinderGeometry(1.75, 1.8, 0.1, 4, 1); eave.rotateY(Math.PI / 4); eave.scale(1.25, 1, 0.95); eave.translate(0, wy + wh, 0);
-  parts.push(paint(eave, roofHex === 0x5A4630 ? 0x46361F : 0x8E3B22));
-  B(0.9, 0.12, 0.14, 0, wy + wh + 0.98, 0, roofHex === 0x5A4630 ? 0x3A2C1A : 0x7A321C);   // wuwungan ridge
-  for (const sx of [-1, 1]) { const o = new THREE.ConeGeometry(0.08, 0.3, 4); o.translate(sx * 0.48, wy + wh + 1.15, 0); parts.push(paint(o, 0x3A2C1A)); }
+  for (const x of [-0.92, 0.92]) for (const z of [-0.64, 0.64]) B(0.1, wh + 0.1, 0.1, x, wy + wh / 2, z, wood);
+  B(0.45, 0.82, 0.04, 0.37, wy + 0.41, 0.6, 0x3A2414);                                     // dark doorway
+  for (const [x, z, rot] of [[-0.45, 0.65, 0], [0.93, -0.05, 1], [-0.93, -0.05, 1]]) {     // window with lattice
+    const w = new THREE.BoxGeometry(0.38, 0.3, 0.04); if (rot) w.rotateY(Math.PI / 2); w.translate(x, wy + 0.6, z); parts.push(paint(w, 0x2E1C10));
+    for (const dx of [-0.1, 0, 0.1]) { const b = new THREE.BoxGeometry(0.025, 0.3, 0.05); if (rot) { b.translate(0, 0, dx); b.translate(x, wy + 0.6, z); } else b.translate(x + dx, wy + 0.6, z); parts.push(paint(b, woodL)); }
+  }
+  // veranda railing + posts
+  for (const x of [-0.95, 0.95]) B(0.08, 1.15, 0.08, x, fy + 0.6, 1.22, wood);
+  B(1.0, 0.05, 0.05, -0.45, fy + 0.42, 1.24, woodL); for (let k = 0; k < 6; k++) B(0.035, 0.38, 0.035, -0.9 + k * 0.17, fy + 0.22, 1.24, woodL);
+  for (let i = 0; i < 4; i++) B(0.42, 0.05, 0.16, 0.37, fy - 0.15 - i * 0.24, 1.38 + i * 0.16, woodL);     // ladder
+  for (const sx of [-1, 1]) { const r = new THREE.BoxGeometry(0.05, 1.15, 0.05); r.rotateX(0.55); r.translate(0.37 + sx * 0.23, fy - 0.45, 1.58); parts.push(paint(r, wood)); }
+  // layered gable roof: steep thatch slabs, overhanging eaves, gable ends, ridge with upturned horns
+  const ry0 = wy + wh + 0.02, rise = 1.15, half = 1.15, slope = Math.atan2(rise, half), slab = Math.hypot(rise, half) + 0.25;
+  for (const sz of [-1, 1]) for (let l = 0; l < 3; l++) {
+    parts.push(paint(T(rotSlab(2.55 - l * 0.08, slab - l * 0.35, slope, sz), 0, ry0 + rise + 0.04 + l * 0.07, 0), [thatch, thatchL, thatchD][l], 0.1));
+  }
+  const gab = new THREE.BufferGeometry();
+  gab.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -half + 0.05, 0, 0, half - 0.05, 0, rise - 0.05, 0], 3));
+  for (const sx of [-1, 1]) { const g = gab.clone(); g.translate(sx * 0.93, ry0, 0); if (sx < 0) { g.index = null; const a = g.attributes.position.array; [a[3], a[4], a[5], a[6], a[7], a[8]] = [a[6], a[7], a[8], a[3], a[4], a[5]]; } parts.push(paint(g, bambooD)); }
+  B(2.75, 0.12, 0.14, 0, ry0 + rise + 0.12, 0, thatchD);
+  for (const sx of [-1, 1]) { const h = new THREE.ConeGeometry(0.06, 0.45, 4); h.rotateZ(-sx * 0.5); h.translate(sx * 1.42, ry0 + rise + 0.3, 0); parts.push(paint(h, thatchD)); }
   return merge(parts);
+}
+// one thatch slab of a gable roof: hinged at the ridge (y=0,z=0), sloping down toward side sz (+1 front / -1 back)
+function rotSlab(w, len, slope, sz) {
+  const g = new THREE.BoxGeometry(w, 0.09, len); g.translate(0, 0, len / 2); g.rotateX(slope); if (sz < 0) g.rotateY(Math.PI); return g;
 }
 // lumbung padi: small raised granary with a tall thatched roof
 export function lumbungGeo() {
@@ -231,43 +256,39 @@ export function candiGeo(scale = 1) {
 
 // keraton bata merah ala Majapahit: brick walls with capstones, split gate (candi bentar), corner meru shrines, tiered meru tower, team banners
 export function fortGeo(teamHex) {
+  // keraton: tall red-brick enclosure, split gate (candi bentar), corner meru shrines, pendopo and a tiered meru inside
   const parts = [], B = (w, h, d, x, y, z, c, j = 0) => parts.push(paint(T(new THREE.BoxGeometry(w, h, d), x, y, z), c, j));
-  const brick = 0xB0553A, brickD = 0x93432D, cap = 0xC9B49A, ijuk = 0x4A3A28;
-  const L = 3.4, H = 0.95, t = 0.32;
-  // walls with a gap in the front (z+) for the gate
-  B(L, H, t, 0, H / 2, -L / 2, brick, 0.07); B(t, H, L, -L / 2, H / 2, 0, brick, 0.07); B(t, H, L, L / 2, H / 2, 0, brick, 0.07);
-  for (const sx of [-1, 1]) B(L / 2 - 0.45, H, t, sx * (L / 4 + 0.22), H / 2, L / 2, brick, 0.07);
-  for (const [w, d, x, z] of [[L + 0.1, t + 0.1, 0, -L / 2], [t + 0.1, L + 0.1, -L / 2, 0], [t + 0.1, L + 0.1, L / 2, 0], [L / 2 - 0.35, t + 0.1, -(L / 4 + 0.22), L / 2], [L / 2 - 0.35, t + 0.1, L / 4 + 0.22, L / 2]]) B(w, 0.1, d, x, H + 0.05, z, cap);
-  for (let i = 0; i < 3; i++) B(L + 0.02, 0.03, t + 0.02, 0, 0.25 + i * 0.25, -L / 2, brickD);
-  // candi bentar: two mirrored stepped towers flanking the gate
+  const brick = 0xA94E35, brickD = 0x8A3D28, brickL = 0xBE6346, cap = 0xD2BFA2, ijuk = 0x3E3122, ijukL = 0x55432E, wood = 0x5E3B22;
+  const L = 3.4, H = 1.55, t = 0.3;
+  const wall = (w, d, x, z) => { B(w, H, d, x, H / 2, z, brick, 0.08); B(w + 0.06, 0.12, d + 0.06, x, 0.06, z, brickD); B(w + 0.1, 0.1, d + 0.1, x, H + 0.05, z, cap);
+    const n = Math.max(1, Math.round(Math.max(w, d) / 0.42)); for (let k = 0; k < n; k++) { const f = -0.5 + (k + 0.5) / n; B(0.16, 0.2, 0.16, x + (w > d ? f * w : 0), H + 0.2, z + (w > d ? 0 : f * d), brickL); }
+    for (let k = 1; k < 5; k++) B(w + 0.02, 0.025, d + 0.02, x, k * H / 5, z, brickD); };
+  wall(L, t, 0, -L / 2); wall(t, L, -L / 2, 0); wall(t, L, L / 2, 0);
+  for (const sx of [-1, 1]) wall(L / 2 - 0.5, t, sx * (L / 4 + 0.25), L / 2);
+  // candi bentar: split stepped gate towers
+  for (const sx of [-1, 1]) { const x = sx * 0.45; let y = 0;
+    for (const [w, h, c] of [[0.6, 1.3, brick], [0.52, 0.5, brickD], [0.44, 0.45, brickL], [0.34, 0.4, brick], [0.24, 0.35, brickD]]) { B(w, h, 0.62 - (0.6 - w) * 0.5, x - sx * (0.6 - w) * 0.3, y + h / 2, L / 2, c, 0.05); B(w + 0.06, 0.06, 0.68 - (0.6 - w) * 0.5, x - sx * (0.6 - w) * 0.3, y + h, L / 2, cap); y += h; }
+    parts.push(paint(T(new THREE.ConeGeometry(0.09, 0.3, 4), x - sx * 0.2, y + 0.15, L / 2), cap)); }
+  // corner shrines with tiered ijuk roofs
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const px = x * L / 2, pz = z * L / 2;
+    B(0.62, 2.0, 0.62, px, 1.0, pz, brick, 0.05); B(0.72, 0.1, 0.72, px, 2.03, pz, cap);
+    for (let k = 0; k < 2; k++) { const r = new THREE.CylinderGeometry(0.12 + (1 - k) * 0.1, 0.55 - k * 0.15, 0.4, 4); r.rotateY(Math.PI / 4); r.translate(px, 2.3 + k * 0.38, pz); parts.push(paint(r, k ? ijukL : ijuk, 0.05)); } }
+  // pendopo: open pavilion on posts with a joglo roof
+  { const px = 0.75, pz = 0.25; B(1.3, 0.16, 1.1, px, 0.08, pz, cap); for (const ox of [-0.5, 0.5]) for (const oz of [-0.4, 0.4]) B(0.08, 0.95, 0.08, px + ox, 0.55, pz + oz, wood);
+    const r1 = new THREE.CylinderGeometry(0.55, 1.0, 0.35, 4); r1.rotateY(Math.PI / 4); r1.scale(1.05, 1, 0.9); r1.translate(px, 1.2, pz); parts.push(paint(r1, ijuk, 0.06));
+    const r2 = new THREE.CylinderGeometry(0.12, 0.42, 0.45, 4); r2.rotateY(Math.PI / 4); r2.translate(px, 1.58, pz); parts.push(paint(r2, ijukL, 0.06)); }
+  // main meru: brick base + 5 tiered ijuk roofs
+  { const px = -0.55, pz = -0.5; B(1.15, 0.9, 1.15, px, 0.45, pz, brick, 0.05); B(1.25, 0.1, 1.25, px, 0.95, pz, cap); B(0.75, 0.9, 0.75, px, 1.45, pz, 0x7A4A2A);
+    for (let i = 0; i < 5; i++) { const w = 1.3 - i * 0.2; const r = new THREE.CylinderGeometry(w * 0.55, w, 0.3, 4); r.rotateY(Math.PI / 4); r.translate(px, 2.0 + i * 0.42, pz); parts.push(paint(r, i % 2 ? ijukL : ijuk, 0.05)); if (i < 4) B(0.26, 0.14, 0.26, px, 2.22 + i * 0.42, pz, wood); }
+    parts.push(paint(T(new THREE.ConeGeometry(0.07, 0.4, 4), px, 4.2, pz), 0xD4A63A)); }
+  // umbul-umbul banners at the gate
   for (const sx of [-1, 1]) {
-    const x = sx * 0.42;
-    B(0.5, 0.9, 0.55, x, 0.45, L / 2, brick, 0.05);
-    B(0.42, 0.35, 0.47, x - sx * 0.02, 1.07, L / 2, brickD);
-    B(0.32, 0.3, 0.38, x - sx * 0.05, 1.4, L / 2, brick);
-    B(0.2, 0.25, 0.26, x - sx * 0.08, 1.67, L / 2, brickD);
-    parts.push(paint(T(new THREE.ConeGeometry(0.1, 0.25, 4), x - sx * 0.1, 1.92, L / 2), cap));
-  }
-  // corner shrines (small meru)
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    B(0.55, 1.3, 0.55, x * L / 2, 0.65, z * L / 2, brick, 0.05);
-    B(0.66, 0.1, 0.66, x * L / 2, 1.33, z * L / 2, cap);
-    const r = new THREE.CylinderGeometry(0.05, 0.5, 0.45, 4); r.rotateY(Math.PI / 4); r.translate(x * L / 2, 1.6, z * L / 2); parts.push(paint(r, ijuk));
-  }
-  // central meru tower: brick base + tiered ijuk roofs
-  B(1.2, 0.5, 1.2, -0.3, 0.25, -0.35, brick, 0.05); B(1.3, 0.08, 1.3, -0.3, 0.52, -0.35, cap);
-  B(0.8, 0.8, 0.8, -0.3, 0.96, -0.35, 0x8A5530);
-  for (let i = 0; i < 4; i++) { const w = 1.25 - i * 0.24; const r = new THREE.CylinderGeometry(w * 0.55, w, 0.28, 4); r.rotateY(Math.PI / 4); r.translate(-0.3, 1.5 + i * 0.42, -0.35); parts.push(paint(r, ijuk, 0.05)); if (i < 3) B(0.3, 0.14, 0.3, -0.3, 1.71 + i * 0.42, -0.35, 0x6E4325); }
-  parts.push(paint(T(new THREE.ConeGeometry(0.08, 0.35, 4), -0.3, 3.3, -0.35), 0xD4A63A));
-  // team banners (umbul-umbul) on tall bamboo poles at the gate
-  for (const sx of [-1, 1]) {
-    parts.push(paint(T(new THREE.CylinderGeometry(0.035, 0.04, 2.6, 5), sx * 0.95, 1.3, L / 2 + 0.25), 0xC9B26B));
-    const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute([0, 2.55, 0, 0, 1.55, 0, 0.35, 2.3, 0, 0, 1.55, 0, 0.35, 1.5, 0, 0.35, 2.3, 0], 3));
-    f.translate(sx * 0.95 + 0.04, 0, L / 2 + 0.25); parts.push(paint(f, teamHex));
+    parts.push(paint(T(new THREE.CylinderGeometry(0.035, 0.04, 3.6, 5), sx * 1.05, 1.8, L / 2 + 0.3), 0xC9B26B));
+    const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute([0, 3.55, 0, 0, 2.45, 0, 0.38, 3.25, 0, 0, 2.45, 0, 0.38, 2.4, 0, 0.38, 3.25, 0], 3));
+    f.translate(sx * 1.05 + 0.04, 0, L / 2 + 0.3); parts.push(paint(f, teamHex));
   }
   return merge(parts);
 }
-
 export function boatGeo() {
   const parts = [];
   const hull = new THREE.CylinderGeometry(0.5, 0.5, 4.2, 6, 1);
@@ -477,7 +498,7 @@ export function pineGeoJag(cols = [0x24401F, 0x2F5228, 0x3D6531, 0x4E7A3A]) {
 // grass clump: 5 tapered, slightly curved blades; tip colour lighter via vertex colour, normals face up for soft lighting
 export function grassClumpGeo() {
   const pos = [], col = [], nor = [];
-  const base = new THREE.Color(0x2B4420), tip = new THREE.Color(0xA4BA5E);
+  const base = new THREE.Color(0x22341A), tip = new THREE.Color(0x98A458);
   for (let b = 0; b < 7; b++) {
     const a = b * 2.4 + 0.3, ox = Math.cos(a * 1.7) * 0.26, oz = Math.sin(a * 1.3) * 0.26;
     const h = 0.26 + (b % 3) * 0.07, w = 0.045, lean = 0.1 + (b % 2) * 0.07;

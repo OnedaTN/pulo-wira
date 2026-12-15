@@ -300,7 +300,7 @@ const GRID_GLSL = `
       if (dS > 0.5) sdf = min(sdf, max(abs(l.x) - wR, -l.y));
       vec2 q = abs(l) - 0.3; float plaza = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.06;
       if (rt.g > 0.1) sdf = min(sdf, plaza);
-      vec3 roadC = rt.g > 0.7 ? vec3(0.80, 0.68, 0.45) : rt.g > 0.3 ? vec3(0.62, 0.60, 0.56) : vec3(0.78, 0.60, 0.36);
+      vec3 roadC = rt.g > 0.7 ? vec3(0.80, 0.68, 0.45) : rt.g > 0.3 ? vec3(0.62, 0.60, 0.56) : ${PADANG ? 'vec3(0.47, 0.35, 0.25)' : 'vec3(0.78, 0.60, 0.36)'};
       float edge = 1.0 - smoothstep(-aa, aa, sdf);
       float border = (1.0 - smoothstep(-aa, aa, sdf - 0.035)) - edge;
       base = mix(base, base * 0.82, border * 0.6);
@@ -519,7 +519,7 @@ if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   instanced(P.tuftGeo(), tufts, propMatDS); instanced(P.stumpGeo(), stumps); instanced(P.cartGeo(), carts);
 }
 if (PADANG) { // dense swaying meadow + wild flowers
-  const dense = isMobile ? 26 : 55, clumps = [], flowers = [[], []];
+  const dense = isMobile ? 38 : 85, clumps = [], flowers = [[], []];
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
     const t = W.tileAt(c, r); if (!(t === 'S' || t === 'A' || t === 'K')) continue;
     const [cx, cz] = W.tileCenter(c, r);
@@ -558,12 +558,12 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   const road = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dc, dr]) => 'RBFD'.includes(W.tileAt(c + dc, r + dr) || '-'));
   const [fx, fz] = road[0] || [0, 1];
   const px = -fz, pz = fx; // perpendicular to the road direction
-  const C = 0.86;
+  const C = 0.95;
   // two small houses at the back corners, facing the plaza
-  for (const sgn of [-1, 1]) { const x = cx + (-fx + sgn * px) * C, z = cz + (-fz + sgn * pz) * C; addHouse(x, z, faceTo(cx - x, cz - z), (c + r + (sgn > 0 ? 1 : 0)) % 2, 0.46); }
+  if (!PADANG) for (const sgn of [-1, 1]) { const x = cx + (-fx + sgn * px) * C, z = cz + (-fz + sgn * pz) * C; addHouse(x, z, faceTo(cx - x, cz - z), (c + r + (sgn > 0 ? 1 : 0)) % 2, 0.62); }
   // lumbung and sumur at the front corners, by the road
-  { const x = cx + (fx + px) * C, z = cz + (fz + pz) * C; lumbungs.push({ x, y: yAt(x, z), z, ry: faceTo(cx - x, cz - z), s: 0.62 }); }
-  { const x = cx + (fx - px) * C, z = cz + (fz - pz) * C; sumurs.push({ x, y: yAt(x, z), z, ry: R() * 6, s: 0.7 }); }
+  { const x = cx + (fx + px) * C, z = cz + (fz + pz) * C; lumbungs.push({ x, y: yAt(x, z), z, ry: faceTo(cx - x, cz - z), s: 1.0 }); }
+  { const x = cx + (fx - px) * C, z = cz + (fz - pz) * C; sumurs.push({ x, y: yAt(x, z), z, ry: R() * 6, s: 0.95 }); }
   pots.push({ x: cx - fx * 0.15 + px * 1.25, y: yAt(cx, cz), z: cz - fz * 0.15 + pz * 1.25, ry: R() * 6, s: 0.7 });
   lamps.push({ x: cx + fx * 1.25 + px * 0.1, y: yAt(cx, cz), z: cz + fz * 1.25 + pz * 0.1, ry: 0, s: 0.8 });
   // bamboo fence along the edges that do not lead to a road
@@ -573,8 +573,12 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const t = W.tileAt(c + dc, r + dr); if (!t || !LAND.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ux = Math.sign(dc) || (R() < 0.5 ? -1 : 1), uz = Math.sign(dr) || (R() < 0.5 ? -1 : 1);
-    if (R() < (dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 0.92, z = nz + uz * 0.92; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.42); }
+    if (R() < (PADANG ? 0.95 : dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 0.92, z = nz + uz * 0.92; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.6); }
     if (R() < 0.3) { const x = nx - ux * 0.95, z = nz + uz * 0.95; palms[(c + r) & 1].push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: (0.75 + R() * 0.25) * 0.62, tint: 0.9 + R() * 0.2 }); }
+  }
+  if (PADANG) for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) { // wider village: an outer ring of houses
+    if (Math.max(Math.abs(dc), Math.abs(dr)) !== 2) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAK'.includes(t) || R() > 0.5) continue;
+    const [nx, nz] = W.tileCenter(c + dc, r + dr); const x = nx + Math.sign(dc) * 0.95, z = nz + Math.sign(dr) * 0.95; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc + r) & 1, 0.56);
   }
 }
 instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]);
@@ -648,14 +652,16 @@ for (const team of W.TEAMS) {
   m.castShadow = m.receiveShadow = true; grp.add(m);
   for (const [ox, oz] of [[-1.25, -1.25], [1.25, -1.25], [1.25, 1.25], [-1.25, 1.25]]) { const b = makeBanner(team, 3.2, 1.0); b.position.set(x + ox, W.heightAt(x + ox, z + oz), z + oz); b.rotation.y = Math.atan2(ox, oz) + Math.PI / 2; grp.add(b); }
   forts[team] = grp;
-  for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+  const FR = PADANG ? 3 : 2;
+  for (let dr = -FR; dr <= FR; dr++) for (let dc = -FR; dc <= FR; dc++) {
     if (!dc && !dr) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAKTHRD'.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ring = Math.max(Math.abs(dc), Math.abs(dr));
     const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 0.95, cz = nz + uz * 0.95; // outer corner keeps the centre free
     if (t === 'R' || t === 'D') continue;
     const k = (c + dc + r + dr) & 1;
-    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.46 }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.6 }); }
-    else if (R() < 0.55) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.42 });
+    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.62 }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.95 }); }
+    else if (ring === 3) { if (R() < 0.6) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.56 }); }
+    else if (R() < (PADANG ? 0.85 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.6 });
     else fortTrees.push({ x: cx, y: W.heightAt(cx, cz) - 0.08, z: cz, ry: R() * 6, s: 0.75 + R() * 0.3 });
   }
 }
@@ -766,7 +772,7 @@ setTime('sore');
 // per-style grading on the canvas + tilt-shift for the miniature look
 {
   const cv = renderer.domElement;
-  const grade = { padang: 'saturate(0.95) contrast(1.06) brightness(0.98)', mungil: 'saturate(1.3) brightness(1.06) contrast(1.02)', matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
+  const grade = { padang: 'saturate(0.8) contrast(1.06) brightness(0.95) sepia(0.1)', mungil: 'saturate(1.3) brightness(1.06) contrast(1.02)', matte: COZY ? 'saturate(1.12) brightness(1.04) contrast(0.97)' : 'saturate(0.92)', lowpoly: '', kartun: 'saturate(1.18) contrast(1.08)', halus: 'saturate(0.7) brightness(1.12) contrast(0.88) sepia(0.08)', blok: 'saturate(1.25) contrast(1.05) brightness(1.06)', ceria: 'saturate(1.45) contrast(1.06) brightness(1.08)', voxel: 'saturate(1.1) contrast(1.08)', miniatur: 'saturate(1.22) contrast(1.12) brightness(1.03)' }[STYLE];
   cv.style.filter = grade;
   if (STYLE === 'halus') { renderer.toneMappingExposure *= 1.06; hemi.intensity *= 1.5; }
   if (MATTE) { // softer late-afternoon light, gentle shadows
