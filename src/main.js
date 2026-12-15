@@ -42,7 +42,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 3000);
 const controls = new OrbitControls(camera, renderer.domElement);
 const FREE_CAM = new URLSearchParams(location.search).has('freecam');
-const CAM_ZOOM = { jauh: 50, dekat: 32 }; let camZoom = 'jauh';
+const CAM_ZOOM = { jauh: 46, dekat: 30 }; let camZoom = 'jauh';
 window.PW_camDist = () => CAM_ZOOM[camZoom];
 // strategy-game controls: one finger / left mouse drags the map, two fingers pinch-zoom + twist, right mouse rotates
 controls.enableDamping = true; controls.dampingFactor = 0.14;
@@ -51,7 +51,12 @@ controls.minDistance = 7; controls.maxDistance = 380;
 controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.1;
 controls.screenSpacePanning = false; controls.zoomToCursor = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: null, RIGHT: null };
-controls.enableRotate = false; controls.enableZoom = false; // fixed camera: drag to pan, zoom only through the two presets
+controls.enableRotate = false; // fixed angle: drag to pan, pinch / wheel to zoom, never rotate or tilt
+const ZMIN = 24, ZMAX = 64;
+if (!FREE_CAM) {
+  controls.enableZoom = false; // own wheel + pinch zoom with player limits; scripted battle close-ups may still go nearer
+  renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); const off = new THREE.Vector3().subVectors(camera.position, controls.target); off.setLength(THREE.MathUtils.clamp(off.length() * (e.deltaY > 0 ? 1.1 : 0.91), ZMIN, ZMAX)); camera.position.copy(controls.target).add(off); }, { passive: false });
+}
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: -1 }; // two fingers handled below
 // two-finger gesture: twist = rotate map, pinch = zoom, both fingers up/down = tilt
 {
@@ -61,12 +66,12 @@ controls.touches = { ONE: THREE.TOUCH.PAN, TWO: -1 }; // two fingers handled bel
   el.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); prev = pts.size === 2 ? read() : null; });
   el.addEventListener('pointermove', (e) => {
     if (e.pointerType !== 'touch' || !pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size !== 2 || !prev || !controls.enabled || !FREE_CAM) return;
+    if (pts.size !== 2 || !prev || !controls.enabled) return;
     const cur = read(); let da = cur.ang - prev.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
     const off = new THREE.Vector3().subVectors(camera.position, controls.target); const sp = new THREE.Spherical().setFromVector3(off);
-    sp.theta += da;
-    sp.radius = THREE.MathUtils.clamp(sp.radius * (prev.d / Math.max(cur.d, 1)), controls.minDistance, controls.maxDistance);
-    sp.phi = THREE.MathUtils.clamp(sp.phi + (cur.my - prev.my) * 0.004, controls.minPolarAngle, controls.maxPolarAngle);
+    if (FREE_CAM) sp.theta += da;
+    sp.radius = THREE.MathUtils.clamp(sp.radius * (prev.d / Math.max(cur.d, 1)), FREE_CAM ? controls.minDistance : ZMIN, FREE_CAM ? controls.maxDistance : ZMAX);
+    if (FREE_CAM) sp.phi = THREE.MathUtils.clamp(sp.phi + (cur.my - prev.my) * 0.004, controls.minPolarAngle, controls.maxPolarAngle);
     camera.position.copy(controls.target).add(off.setFromSpherical(sp)); camera.lookAt(controls.target);
     prev = cur;
   });
@@ -83,7 +88,7 @@ controls.addEventListener('change', () => {
 const HOME = (() => { const [c, r] = W.FORTS.blue; const [x, z] = W.tileCenter(c + 2, r - 2); return new THREE.Vector3(x, 0, z); })(); // start framed on the player's keraton
 function homeView() {
   const portrait = innerHeight > innerWidth;
-  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = portrait ? 0.72 : 0.84, az = portrait ? 1.5 : 0.12;
+  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = portrait ? 0.72 : 0.8, az = portrait ? 1.5 : 0; // steep 3/4 top-down view, roads read straight up the screen
   const pos = new THREE.Vector3(Math.sin(az) * Math.sin(pol) * dist, Math.cos(pol) * dist, Math.cos(az) * Math.sin(pol) * dist).add(HOME);
   return { pos, target: HOME.clone() };
 }
