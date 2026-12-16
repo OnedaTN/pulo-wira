@@ -25,7 +25,7 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ unit visuals
   const units = [];
-  const HEIGHT = { hero: 2.05, unit: 1.5, kebo: 1.6, ketapel: 1.4, kapal: 1.9 }; // ~half a tree, a third of a house
+  const HEIGHT = { hero: 2.75, unit: 2.0, kebo: 2.15, ketapel: 1.9, kapal: 2.5 }; // ~half a tree, a third of a house
   const blobTex = ctx.smokeTex;
   const ringGeo = {
     blue: new THREE.TorusGeometry(0.95, 0.07, 4, 32).rotateX(Math.PI / 2),

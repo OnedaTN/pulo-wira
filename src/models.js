@@ -6,7 +6,7 @@ import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 const FILE = { gatotkaca: 'gatotkaca', bima: 'bima', anoman: 'anoman', arjuna: 'arjuna', prajurit: 'prajurit', pemanah: 'pemanah', dukun: 'dukun', resi: 'resi',
   kebo: 'kebo', elang: 'elang', ketapel: 'ketapel', kapal: 'prau', preman: 'prajurit', jagabaya: 'prajurit' };
-export const MODEL_H = { hero: 1.8, unit: 1.36, kebo: 1.65, elang: 0.9, ketapel: 1.25, kapal: 1.7, preman: 1.28, jagabaya: 1.4 };
+export const MODEL_H = { hero: 2.4, unit: 1.85, kebo: 2.2, elang: 1.2, ketapel: 1.7, kapal: 2.2, preman: 1.75, jagabaya: 1.9 };
 const off = new URLSearchParams(location.search).get('models') === '0';
 const loader = new GLTFLoader(), cache = {};
 export const hasModel = (type) => !off && !!FILE[type];

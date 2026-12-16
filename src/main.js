@@ -570,7 +570,7 @@ if (PADANG) { // dense swaying meadow + wild flowers
 const fences = [], lamps = [], pots = [];
 const yAt = (x, z) => W.heightAt(x, z) - 0.04;
 // footprint of houseGeo at scale 1: x -1.28..1.28, z -1.28 (back eave)..1.42 (steps) -> shift so it sits centred in its tile
-const addHouse = (x, z, ry, k, s = 0.92) => { const sh = 0.07 * s; x -= Math.sin(ry) * sh; z -= Math.cos(ry) * sh; houses[k].push({ x, y: Math.min(yAt(x - 1, z), yAt(x + 1, z), yAt(x, z - 1), yAt(x, z + 1)), z, ry, s }); };
+const addHouse = (x, z, ry, k, s = 0.92) => { const sh = 0.07 * s; x -= Math.sin(ry) * sh; z -= Math.cos(ry) * sh; houses[k].push({ x, y: Math.min(yAt(x - 1, z), yAt(x + 1, z), yAt(x, z - 1), yAt(x, z + 1)), z, ry, s, sv: [s, s * 1.22, s] }); };
 const faceTo = (dx, dz) => Math.atan2(dx, dz);
 // a village is a small cluster: the tile centre stays a clear plaza for the unit, buildings sit on the corners,
 // and the free land around it gets a few extra houses and coconut palms at the tile corners (centres stay clear)
@@ -585,7 +585,7 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   // two small houses at the back corners, facing the plaza
   if (!PADANG) for (const sgn of [-1, 1]) { const x = cx + (-fx + sgn * px) * C, z = cz + (-fz + sgn * pz) * C; addHouse(x, z, faceTo(cx - x, cz - z), (c + r + (sgn > 0 ? 1 : 0)) % 2, 0.8); }
   // lumbung and sumur at the front corners, by the road
-  { const x = cx + (fx + px) * C, z = cz + (fz + pz) * C; lumbungs.push({ x, y: yAt(x, z), z, ry: faceTo(cx - x, cz - z), s: 1.0 }); }
+  { const x = cx + (fx + px) * C, z = cz + (fz + pz) * C; lumbungs.push({ x, y: yAt(x, z), z, ry: faceTo(cx - x, cz - z), s: 1.3 }); }
   { const x = cx + (fx - px) * C, z = cz + (fz - pz) * C; sumurs.push({ x, y: yAt(x, z), z, ry: R() * 6, s: 0.95 }); }
   pots.push({ x: cx - fx * 0.15 + px * 1.25, y: yAt(cx, cz), z: cz - fz * 0.15 + pz * 1.25, ry: R() * 6, s: 0.7 });
   lamps.push({ x: cx + fx * 1.25 + px * 0.1, y: yAt(cx, cz), z: cz + fz * 1.25 + pz * 0.1, ry: 0, s: 0.8 });
@@ -682,9 +682,9 @@ for (const team of W.TEAMS) {
     const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 1.05, cz = nz + uz * 1.05; // outer corner keeps the centre free
     if (t === 'R' || t === 'D') continue;
     const k = (c + dc + r + dr) & 1;
-    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.8 }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.95 }); }
-    else if (ring === 3) { if (R() < 0.6) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.72 }); }
-    else if (R() < (PADANG ? 0.85 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.78 });
+    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.8, sv: [0.8, 0.98, 0.8] }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 1.25 }); }
+    else if (ring === 3) { if (R() < 0.6) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.72, sv: [0.72, 0.88, 0.72] }); }
+    else if (R() < (PADANG ? 0.85 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.78, sv: [0.78, 0.95, 0.78] });
     else fortTrees.push({ x: cx, y: W.heightAt(cx, cz) - 0.08, z: cz, ry: R() * 6, s: 0.75 + R() * 0.3 });
   }
 }
