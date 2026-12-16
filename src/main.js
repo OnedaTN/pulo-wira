@@ -473,7 +473,8 @@ function instanced(geo, list, mat = propMat, tall = false) {
   return m;
 }
 const palms = [[], []], trees = [[], []], pines = [], bushes = [], rocks = [[], [], []], houses = [[], []];
-const put = (list, x, z, s, extra = {}) => list.push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: s * 0.62, tint: 0.88 + R() * 0.24, ...extra });
+const BIGTREE = (l) => palms.includes(l) || trees.includes(l) || l === pines ? 1.45 : 1;
+const put = (list, x, z, s, extra = {}) => list.push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: s * 0.62 * BIGTREE(list), tint: 0.88 + R() * 0.24, ...extra });
 const TS = W.TILE / 6;
 const EDGE = [[-1.95, -1.95], [0, -2.1], [1.95, -1.95], [2.1, 0], [1.95, 1.95], [0, 2.1], [-1.95, 1.95], [-2.1, 0]].map(([a, b]) => [a * TS, b * TS]);
 const CORNER = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(([a, b]) => [a * TS * 2.3, b * TS * 2.3]);
@@ -581,7 +582,7 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   const road = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dc, dr]) => 'RBFD'.includes(W.tileAt(c + dc, r + dr) || '-'));
   const [fx, fz] = road[0] || [0, 1];
   const px = -fz, pz = fx; // perpendicular to the road direction
-  const C = 1.05;
+  const C = 1.15;
   // two small houses at the back corners, facing the plaza
   if (!PADANG) for (const sgn of [-1, 1]) { const x = cx + (-fx + sgn * px) * C, z = cz + (-fz + sgn * pz) * C; addHouse(x, z, faceTo(cx - x, cz - z), (c + r + (sgn > 0 ? 1 : 0)) % 2, 0.8); }
   // lumbung and sumur at the front corners, by the road
@@ -596,14 +597,15 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
     const t = W.tileAt(c + dc, r + dr); if (!t || !LAND.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ux = Math.sign(dc) || (R() < 0.5 ? -1 : 1), uz = Math.sign(dr) || (R() < 0.5 ? -1 : 1);
-    if (R() < (PADANG ? 0.95 : dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 1.05, z = nz + uz * 1.05; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.78); }
-    if (R() < 0.3) { const x = nx - ux * 0.95, z = nz + uz * 0.95; palms[(c + r) & 1].push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: (0.75 + R() * 0.25) * 0.62, tint: 0.9 + R() * 0.2 }); }
+    if (R() < (PADANG ? (dc && dr ? 0.3 : 0.55) : dc && dr ? 0.45 : 0.75)) { const x = nx + ux * 1.2, z = nz + uz * 1.2; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc * 3 + r) & 1, 0.78); }
+    if (R() < 0.3) { const x = nx - ux * 0.95, z = nz + uz * 0.95; palms[(c + r) & 1].push({ x, y: W.heightAt(x, z) - 0.08, z, ry: R() * 6.28, s: (0.75 + R() * 0.25) * 0.9, tint: 0.9 + R() * 0.2 }); }
   }
   if (PADANG) for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) { // wider village: an outer ring of houses
-    if (Math.max(Math.abs(dc), Math.abs(dr)) !== 2) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAK'.includes(t) || R() > 0.5) continue;
-    const [nx, nz] = W.tileCenter(c + dc, r + dr); const x = nx + Math.sign(dc) * 1.05, z = nz + Math.sign(dr) * 1.05; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc + r) & 1, 0.72);
+    if (Math.max(Math.abs(dc), Math.abs(dr)) !== 2) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAK'.includes(t) || R() > 0.18) continue;
+    const [nx, nz] = W.tileCenter(c + dc, r + dr); const x = nx + Math.sign(dc) * 1.2, z = nz + Math.sign(dr) * 1.2; addHouse(x, z, faceTo(cx - x, cz - z), (c + dc + r) & 1, 0.72);
   }
 }
+for (const it of [...houses[0], ...houses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
 instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]);
 instanced(P.fenceGeo(2.4), fences); instanced(P.lampGeo(), lamps); instanced(P.potGeo(), pots);
 instanced(P.lumbungGeo(), lumbungs); instanced(P.sumurGeo(), sumurs);
@@ -679,15 +681,16 @@ for (const team of W.TEAMS) {
   for (let dr = -FR; dr <= FR; dr++) for (let dc = -FR; dc <= FR; dc++) {
     if (!dc && !dr) continue; const t = W.tileAt(c + dc, r + dr); if (!t || !'SAKTHRD'.includes(t)) continue;
     const [nx, nz] = W.tileCenter(c + dc, r + dr); const ring = Math.max(Math.abs(dc), Math.abs(dr));
-    const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 1.05, cz = nz + uz * 1.05; // outer corner keeps the centre free
+    const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 1.2, cz = nz + uz * 1.2; // outer corner keeps the centre free
     if (t === 'R' || t === 'D') continue;
     const k = (c + dc + r + dr) & 1;
     if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.8, sv: [0.8, 0.98, 0.8] }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 1.25 }); }
-    else if (ring === 3) { if (R() < 0.6) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.72, sv: [0.72, 0.88, 0.72] }); }
-    else if (R() < (PADANG ? 0.85 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.78, sv: [0.78, 0.95, 0.78] });
+    else if (ring === 3) { if (R() < 0.2) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.72, sv: [0.72, 0.88, 0.72] }); }
+    else if (R() < (PADANG ? 0.45 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.78, sv: [0.78, 0.95, 0.78] });
     else fortTrees.push({ x: cx, y: W.heightAt(cx, cz) - 0.08, z: cz, ry: R() * 6, s: 0.75 + R() * 0.3 });
   }
 }
+for (const it of [...fortHouses[0], ...fortHouses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
 instanced(P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung);
 instanced(P.pineGeo([0x467F45, 0x4F8A4A, 0x58944F]), fortTrees, propMat, true);
 // dusk for the final round: lower, redder sun and a violet sky, blended from the current light
