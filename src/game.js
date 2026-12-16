@@ -327,7 +327,7 @@ export function initGame(ctx) {
     const w = tr.querySelector('.who'); w.style.setProperty('--tc', TEAM_CSS[who]); w.innerHTML = `${ic('hourglass')} ${turn}`; w.dataset.tip = `Giliran ke-${turn}: ${TEAM_SHORT[who] || 'Biru'}`;
     end.style.display = state === 'player' ? '' : 'none';
     end.classList.toggle('pulse', state === 'player' && k.cp <= 0);
-    drawRoster(); if (typeof sel === 'undefined' || !sel) unitCard(null);
+    drawRoster(); unitCard(typeof sel === 'undefined' ? null : sel || null);
     $('mystats').innerHTML = st(ic('castle'), stars(k.lv), 'Keraton ' + FORT_LV[k.lv].n + '. Naikkan level lewat keraton: HP bertambah, bangunan makin megah.') + st(ic('lightning-helix', 'y'), `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st(ic('two-coins', 'g'), k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st(ic('village'), ownedBy('blue'), 'Desa yang kamu kuasai');
   }
   // ------------------------------------------------------------ roster (bottom-centre)
@@ -391,6 +391,12 @@ export function initGame(ctx) {
     if (armyOf('blue') >= UNIT_CAP) el.querySelector('#uc-rec').classList.add('full');
     el.querySelector('#uc-rec').onclick = (e) => { e.stopPropagation(); if (state === 'player') openRecruit(); };
     el.classList.add('on');
+    const su = u || h, si = $('selinfo');
+    if (!su) { si.innerHTML = ''; } else {
+      const T = su.T, im = T.sprite && SPR[T.sprite] ? `<img src="${SPR[T.sprite].src}" alt="">` : '';
+      const mn = hasMana(su), [r0, r1] = rangeOf(su);
+      si.innerHTML = `<div class="pt" style="--tc:${TEAM_CSS[su.team] || '#E9C46A'}">${im}</div><div class="nf"><b>${T.name}</b><div class="hb"><i style="width:${Math.max(0, su.hp / su.maxHp * 100).toFixed(0)}%"></i><span>${su.hp}/${su.maxHp}</span></div>${mn ? `<div class="mb"><i style="width:${Math.min(100, (su.mana || 0) / MANA_MAX * 100).toFixed(0)}%"></i><span>${su.mana || 0}/${MANA_MAX}</span></div>` : ''}<div class="st">⚔️${T.atk} 🛡️${T.def} 👣${T.move} 🎯${r0 === r1 ? r0 : r0 + '–' + r1}</div></div>`;
+    }
   }
   const SK_ICON = { fire: '🔥', bolt: '⚡', wind: '🌀', water: '💧', none: '✴️' };
   function actionBar(u) {

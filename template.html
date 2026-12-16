@@ -185,6 +185,47 @@
   .skb:disabled i,.skb[disabled] i{filter:grayscale(1)}
   @media (max-height:430px){#minimap{width:132px;height:100px}#mystats{max-width:136px}#scores .clk{font-size:16px}#scores .tm{font-size:13px}#scores .tm img{height:16px}#btn-end{height:28px!important}}
   @media (max-height:430px){#rightbar{transform:scale(.82);transform-origin:right bottom}#unitcard{transform:scale(.85);transform-origin:left bottom}#leftdock{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 80px)}}
+  /* ---------- HUD v3: dark ornate frames (own Javanese motif), centre command bar, portrait strip on the left ---------- */
+  :root{--fr:#C9A25A;--frD:#5a4220;--pnl:linear-gradient(#2b2117f4,#120d08ee)}
+  .orn,#cbar,#scores,#roster,#minimap{background:var(--pnl);border:2px solid var(--fr)!important;box-shadow:0 0 0 1px #20160a,inset 0 0 0 2px #120d08,inset 0 0 0 3px var(--frD),0 6px 18px rgba(0,0,0,.5)!important}
+  #cbar{position:fixed;left:50%;bottom:max(6px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 12px 6px 8px;border-radius:14px 14px 10px 10px;z-index:4}
+  #cbar::before,#cbar::after{content:"";position:absolute;top:-7px;width:12px;height:12px;background:linear-gradient(135deg,#FFE7A0,#C98A12);transform:rotate(45deg);border:1.5px solid #20160a}
+  #cbar::before{left:-7px}#cbar::after{right:-7px}
+  #cbar .crest{position:absolute;left:50%;top:-15px;transform:translateX(-50%);width:34px;height:15px;background:linear-gradient(#FFE7A0,#C98A12);clip-path:polygon(50% 0,64% 38%,100% 100%,0 100%,36% 38%);pointer-events:none}
+  #selinfo{display:flex;align-items:center;gap:8px;min-width:0}
+  #selinfo:empty{display:none}
+  #selinfo .pt{position:relative;width:58px;height:58px;border-radius:50%;flex:none;display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 50% 30%,#4b5d7c,#1a2234);border:3px solid var(--tc,#E9C46A);box-shadow:0 0 0 2px #20160a}
+  #selinfo .pt img{height:56px;margin-top:12px}
+  #selinfo .nf{display:flex;flex-direction:column;gap:3px;width:150px}
+  #selinfo b{font:900 13px "Lilita One",system-ui;letter-spacing:.5px;color:#FFE7A0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #selinfo .hb,#selinfo .mb{position:relative;height:12px;border-radius:3px;background:#0b0805;border:1px solid #4a3a20;overflow:hidden}
+  #selinfo .mb{height:9px}
+  #selinfo .hb i,#selinfo .mb i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(#7BE07B,#2E9E3E)}
+  #selinfo .mb i{background:linear-gradient(#7CC4FF,#2C78D8)}
+  #selinfo .hb span,#selinfo .mb span{position:absolute;inset:0;font:800 9px/12px system-ui;text-align:center;color:#fff;text-shadow:0 1px 1px #000}#selinfo .mb span{line-height:9px;font-size:8px}
+  #selinfo .st{font:800 11px system-ui;color:#E8DCC0;white-space:nowrap}
+  #cbar #rightbar{position:static!important;width:auto!important;height:auto!important;display:flex!important;align-items:center;gap:8px;transform:none!important;padding:0 10px;border-left:1px solid #5a422066;border-right:1px solid #5a422066}
+  #cbar #rightbar:has(#actions:not(.on)){display:none!important}
+  #cbar #actions{position:static!important;display:none!important;align-items:center;gap:8px;flex-wrap:nowrap!important;flex-direction:row!important}#cbar #actions.on{display:flex!important}
+  #cbar #actions .sk-row{position:static!important;display:flex;gap:8px;align-items:center;margin:0}
+  #cbar #actions .skb{position:relative!important;right:auto!important;bottom:auto!important;width:52px!important;height:52px!important;border-radius:12px!important;border:2px solid var(--fr)!important;box-shadow:0 0 0 1px #20160a,inset 0 0 12px rgba(255,220,150,.25)!important}
+  #cbar #actions .skb.atk{width:56px!important;height:56px!important}
+  #cbar #actions .skb.ult{width:56px!important;height:56px!important;border-color:#E9C46A!important}
+  #cbar #actions .skb::after{border-radius:14px!important}
+  #cbar #actions .skb small{display:none}
+  #cbar #actions .ab{position:relative!important;inset:auto!important;transform:none!important;margin:0!important;width:46px;height:46px!important;border-radius:12px!important}
+  #cbar #unitcard{position:static!important;display:flex!important;transform:none!important;background:none!important;border:0!important;box-shadow:none!important;padding:0!important;gap:5px!important;border-radius:0!important}
+  #cbar #unitcard .slot{width:36px;height:36px;border-radius:8px;font-size:19px}
+  #cbar #unitcard .ib{width:38px;height:38px;font-size:18px}
+  #cbar #unitcard .ib svg.gi{width:20px;height:20px}
+  #roster{position:fixed!important;left:max(10px,env(safe-area-inset-left))!important;top:calc(max(8px,env(safe-area-inset-top)) + 168px)!important;bottom:auto!important;transform:none!important;flex-direction:column;align-items:center;max-width:none!important;max-height:calc(100vh - 290px);overflow-y:auto;overflow-x:visible;padding:6px 5px!important;border-radius:12px!important;gap:6px!important}
+  body.hassel #roster{display:flex!important}
+  #roster:empty{display:none!important}
+  #roster button{width:40px!important;height:40px!important}
+  #scores{border-top:0!important;border-radius:0 0 14px 14px!important}
+  #minimap{border-radius:10px}
+  #leftdock{bottom:max(10px,env(safe-area-inset-bottom))!important}
+  @media (max-height:430px){#cbar{transform:translateX(-50%) scale(.86);transform-origin:50% 100%}#roster{top:calc(max(8px,env(safe-area-inset-top)) + 140px)!important;max-height:calc(100vh - 160px)}#roster button{width:34px!important;height:34px!important}#roster button img{height:32px!important}}
 </style>
 </head>
 <body>
@@ -209,11 +250,12 @@
   <div id="roster"></div>
   <div id="mmwrap"><canvas id="minimap" width="164" height="124"></canvas><div id="mystats"></div></div>
   <div id="leftdock"></div>
-  <div id="unitcard"></div>
+  <div id="cbar"><i class="crest"></i><div id="selinfo"></div>
   <div id="rightbar">
-    <div id="actions"></div>
-    <div id="dock" style="display:contents"><button id="btn-shop" class="ic" data-tip="Toko item: beli perlengkapan untuk hero dengan emas hasil permainan (tidak memakai aksi)">🏪</button><button id="btn-recruit" class="ic" data-tip="Rekrut: beli unit baru di keratonmu (1 aksi)">🛡️</button><button id="btn-anim" class="ic" data-tip="Animasi tarung: lengkap">🎬</button><button id="btn-end" class="ic" data-tip="Akhiri giliran">⏭</button></div>
-  </div>
+      <div id="actions"></div>
+      <div id="dock" style="display:contents"><button id="btn-shop" class="ic" data-tip="Toko item: beli perlengkapan untuk hero dengan emas hasil permainan (tidak memakai aksi)">🏪</button><button id="btn-recruit" class="ic" data-tip="Rekrut: beli unit baru di keratonmu (1 aksi)">🛡️</button><button id="btn-anim" class="ic" data-tip="Animasi tarung: lengkap">🎬</button><button id="btn-end" class="ic" data-tip="Akhiri giliran">⏭</button></div>
+    </div>
+    <div id="unitcard"></div></div>
 </div>
 <div id="battle"><div class="side" id="b-left"></div><div class="side" id="b-right"></div><div class="skip">Ketuk untuk lewati</div></div>
 <div id="b-banner"></div>
