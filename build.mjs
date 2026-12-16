@@ -14,4 +14,6 @@ for (const f of readdirSync('assets/models').filter((f) => f.endsWith('.glb'))) 
   j.buffers[0].uri = 'data:application/octet-stream;base64,' + bin.toString('base64');
   writeFileSync('dist/assets/models/' + f.replace('.glb', '.json'), JSON.stringify(j));
 }
+mkdirSync('dist/assets/sprites', { recursive: true });
+for (const f of readdirSync('assets/sprites')) writeFileSync('dist/assets/sprites/' + f, readFileSync('assets/sprites/' + f));
 console.log('dist/index.html', (readFileSync('dist/index.html').length / 1024).toFixed(0), 'KB');

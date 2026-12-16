@@ -8,6 +8,7 @@ import { rng } from './noise.js';
 import * as W from './world.js';
 import { getTheme } from './themes.js';
 import * as P from './props.js';
+import { ATLAS } from './atlas.js';
 import { initGame } from './game.js';
 import { N8AOPostPass } from 'n8ao'; // ambient occlusion: soft contact shading under houses, trees and in the grass
 
@@ -462,6 +463,48 @@ function fogPatch(mat) {
 const outlineMat = fogPatch(new THREE.MeshBasicMaterial({ color: 0x1d1712, side: THREE.BackSide }));
 { const base = outlineMat.onBeforeCompile; outlineMat.onBeforeCompile = (sh) => { base(sh); sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * 0.075;'); }; }
 const tallByTile = new Map(); // "c,r" -> [{ m, i, mat }]
+// ---- painted sprites (rimba): hand-painted trees and buildings drawn as camera-facing cards. The camera never turns,
+// so each card leans back toward it; per-instance UVs pick the picture from one atlas; a soft contact shadow sits under each.
+const SPR_TILT = 0.42;
+let sprTex = null, sprMat = null, sprShadowMat = null;
+function spriteMats() {
+  if (sprMat) return;
+  sprTex = new THREE.TextureLoader().load('assets/sprites/atlas.webp'); sprTex.colorSpace = THREE.SRGBColorSpace; sprTex.anisotropy = 4;
+  sprMat = new THREE.MeshBasicMaterial({ map: sprTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  sprMat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, gridU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 uvr; attribute float shade; varying float vShade; varying vec3 vFW;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = uvr.xy + uv * uvr.zw; vShade = shade;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade; varying vec3 vFW;\n' + GRID_GLSL)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n{ float mg = min(diffuseColor.r, diffuseColor.b) - diffuseColor.g; if (mg > 0.0) diffuseColor.rb -= mg * 0.9; }\ndiffuseColor.rgb *= vShade;\n' +
+        // see-through: if the ground behind this pixel (along the view ray, at body heights) holds a unit, thin the card to a 25% screen-door
+        '{ vec3 dv = normalize(vFW - cameraPosition); float hit = 0.0; for (int k = 0; k < 3; k++) { float hy = 0.25 + float(k) * 0.85; if (vFW.y > hy + 0.15) { vec3 hp = vFW + dv * ((vFW.y - hy) / -dv.y); vec2 gq = (hp.xz - uGridOrigin) / uTile; vec2 gg = floor(gq) + 0.5; if (length(gq - gg) < 0.42 && gg.x > 0.0 && gg.y > 0.0 && gg.x < uDims.x && gg.y < uDims.y && texture2D(uTeamTex, gg / uDims).r > 0.0) hit = 1.0; } } if (hit > 0.5 && (mod(gl_FragCoord.x, 2.0) > 1.0 || mod(gl_FragCoord.y, 2.0) > 1.0)) discard; }')
+      .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
+  };
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 1, 32, 32, 31);
+  gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  sprShadowMat = fogPatch(new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, color: 0x1a2a10 }));
+}
+// list items: { x, y, z, s }; names: atlas pictures to pick from; H: card height (world units) at the list's mean scale; shadow: footprint width factor
+function sprites(list, names, H, shadow = 0.5) {
+  if (!list.length) return;
+  spriteMats();
+  const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+  const m = new THREE.InstancedMesh(geo, sprMat, list.length), uvr = new Float32Array(list.length * 4), shade = new Float32Array(list.length);
+  const sh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), sprShadowMat, list.length);
+  const o = new THREE.Object3D(), ms = list.reduce((a, it) => a + (it.s || 1), 0) / list.length;
+  list.forEach((it, i) => {
+    const n = names[(Math.abs(Math.round(it.x * 7.3 + it.z * 3.1)) + i) % names.length], a = ATLAS[n];
+    const h = H * (it.s || 1) / ms * (it.sv ? it.sv[1] / it.s : 1), w = h * a[4] / Math.cos(SPR_TILT) * Math.cos(SPR_TILT);
+    const flip = !it.noflip && ((i * 7 + Math.round(it.x)) & 1) ? -1 : 1;
+    o.position.set(it.x - (a[5] - 0.5) * w * flip, it.y, it.z); o.rotation.set(-SPR_TILT, 0, 0); o.scale.set(w * flip, h / Math.cos(SPR_TILT) * 0.92, 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+    uvr.set([a[0], a[1], a[2], a[3]], i * 4); shade[i] = 0.92 + (it.tint ? (it.tint - 1) * 0.6 : 0) + ((i * 37) % 10) * 0.012;
+    o.position.set(it.x, it.y + 0.04, it.z); o.rotation.set(0, 0, 0); o.scale.set(w * shadow, 1, w * shadow * 0.7); o.updateMatrix(); sh.setMatrixAt(i, o.matrix);
+  });
+  geo.setAttribute('uvr', new THREE.InstancedBufferAttribute(uvr, 4)); geo.setAttribute('shade', new THREE.InstancedBufferAttribute(shade, 1));
+  m.frustumCulled = sh.frustumCulled = false; m.renderOrder = 1; scene.add(sh); scene.add(m);
+}
 function instanced(geo, list, mat = propMat, tall = false) {
   if (!list.length) return null;
   const m = new THREE.InstancedMesh(geo, mat, list.length);
@@ -524,9 +567,9 @@ for (let k = 0; k < 6000; k++) {
 const softMat = SMOOTH ? fogPatch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: GLOSSY ? 0.28 : 0.9 })) : propMat;
 const MPINE = [0x4F8A4A, 0x58944F, 0x62A057];
 const TG = RIMBA ? P.jungleTreeGeo : PADANG ? ((v) => P.pineGeoJag(v ? [0x1F381C, 0x2A4A24, 0x37592D, 0x456B37] : undefined)) : COZY ? P.treeGeoSmooth : MATTE ? ((v) => P.pineGeo(v ? [0x467F45, 0x4F8A4A, 0x58944F] : MPINE)) : BLOCKY ? P.treeGeoBlock : SMOOTH ? P.treeGeoSmooth : P.treeGeo;
-instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true);
-instanced(RIMBA ? P.palmGeoLush(2) : PADANG ? P.pineGeoJag() : COZY ? P.treeGeoSmooth(1) : P.pineGeo(MATTE ? MPINE : undefined), pines, COZY ? softMat : propMat, true); instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH || RIMBA ? P.bushGeoSmooth() : P.bushGeo(), bushes, RIMBA ? propMat : softMat);
-rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l)); instanced(P.fernGeo(), ferns, propMatDS); instanced(P.banyanGeo(), banyans, softMat, true); instanced(P.bananaGeo(), bananas, propMatDS, true);
+if (RIMBA) sprites([...trees[0], ...trees[1]], ['03-pohon-rimba-v1', '03-pohon-rimba-v2', '03-pohon-rimba-v3'], 3.6, 0.55); else { instanced(TG(0), trees[0], softMat, true); instanced(TG(1), trees[1], softMat, true); }
+if (RIMBA) sprites(pines, ['01-kelapa-v3'], 4.0, 0.35); else instanced(PADANG ? P.pineGeoJag() : COZY ? P.treeGeoSmooth(1) : P.pineGeo(MATTE ? MPINE : undefined), pines, COZY ? softMat : propMat, true); if (RIMBA) sprites(bushes, ['05-semak-pakis-v1', '05-semak-pakis-v2', '05-semak-pakis-v3'], 1.1, 0.7); else instanced(BLOCKY ? P.bushGeoBlock() : SMOOTH ? P.bushGeoSmooth() : P.bushGeo(), bushes, softMat);
+rocks.forEach((l, i) => instanced(P.rockGeo(i + 1), l)); if (RIMBA) { sprites(ferns, ['05-semak-pakis-v1', '05-semak-pakis-v2', '05-semak-pakis-v3'], 0.9, 0.7); sprites(banyans, ['02-beringin-v1', '02-beringin-v2'], 4.2, 0.55); sprites(bananas, ['04-pisang-v1', '04-pisang-v2'], 2.4, 0.4); }
 if (MATTE) { // light decoration: grass tufts, stumps, carts by the villages
   const tufts = [], stumps = [], carts = [];
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
@@ -615,10 +658,10 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   }
 }
 for (const it of [...houses[0], ...houses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
-instanced(RIMBA ? P.houseGeo(0x9C7E4E, 0x8E6A44) : P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(RIMBA ? P.houseGeo(0x7E6440, 0x9A7450) : P.houseGeo(0xB5502F, 0xA86A3E), houses[1]);
+if (RIMBA) sprites([...houses[0], ...houses[1]], ['06-rumah-panggung-v1', '06-rumah-panggung-v2'], 3.0, 0.75); else { instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]); }
 instanced(P.fenceGeo(2.4), fences); instanced(P.lampGeo(), lamps); instanced(P.potGeo(), pots);
-instanced(P.lumbungGeo(), lumbungs); instanced(P.sumurGeo(), sumurs);
-instanced(RIMBA ? P.palmGeoLush(0) : P.palmGeo(0), palms[0], propMatDS, true); instanced(RIMBA ? P.palmGeoLush(1) : P.palmGeo(1), palms[1], propMatDS, true);
+if (RIMBA) sprites(lumbungs, ['12-lumbung'], 2.5, 0.6); else instanced(P.lumbungGeo(), lumbungs); instanced(P.sumurGeo(), sumurs);
+if (RIMBA) sprites([...palms[0], ...palms[1]], ['01-kelapa-v1', '01-kelapa-v2', '01-kelapa-v3'], 4.4, 0.35); else { instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true); }
 
 if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in the jungle, mountains on the horizon, chimney smoke
   const bales = [], merus = [], gates = [], candis = [], smokes = [];
@@ -638,9 +681,9 @@ if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in 
   const towers = [];
   for (const t of W.TEAMS) { const [fc, fr] = W.FORTS[t]; const sx = fc < W.MID ? 1 : -1, sz = fr > W.FOLD_R ? -1 : 1;
     for (const [a, b] of [[2, 1], [1, 2], [-2, 1]]) { const c = fc + a * sx, r = fr + b * sz; if (free(c, r)) { const [x, z] = W.tileCenter(c, r); const px = x + sx * W.TILE * 0.5, pz = z - sz * W.TILE * 0.5; towers.push({ x: px, y: W.heightAt(px, pz) - 0.05, z: pz, ry: 0, s: 0.5 }); break; } } }
-  instanced(P.towerGeo(), towers);
-  instanced(P.baleGeo(), bales); instanced(P.meruGeo(7), merus); instanced(P.gateGeo(), gates);
-  for (const it of candis) { const m = new THREE.Mesh(P.candiGeo(0.12), propMat); m.position.set(it.x, it.y, it.z); m.rotation.y = it.ry; m.castShadow = m.receiveShadow = true; scene.add(m); }
+  sprites(towers, ['11-menara-jaga-kayu'], 3.6, 0.45);
+  sprites(bales, ['10-bale-bali'], 2.4, 0.7); sprites(merus, ['09-meru-bali'], 3.2, 0.6); instanced(P.gateGeo(), gates);
+  sprites(candis.map((it) => ({ ...it, noflip: true })), ['08-candi-batu'], 2.6, 0.8);
   // horizon: a ring of green volcanic peaks beyond the sea
   const mm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false });
   const [mx, mz] = W.tileCenter(W.MID, W.FOLD_R);
@@ -761,8 +804,8 @@ for (const team of W.TEAMS) {
   }
 }
 for (const it of [...fortHouses[0], ...fortHouses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
-instanced(RIMBA ? P.houseGeo(0x9C7E4E, 0x8E6A44) : P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(RIMBA ? P.houseGeo(0x7E6440, 0x9A7450) : P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung);
-instanced(RIMBA ? P.bananaGeo() : P.pineGeo([0x467F45, 0x4F8A4A, 0x58944F]), fortTrees, RIMBA ? propMatDS : propMat, true);
+if (RIMBA) { sprites([...fortHouses[0], ...fortHouses[1]], ['06-rumah-panggung-v1', '06-rumah-panggung-v2'], 2.8, 0.75); sprites(fortLumbung, ['12-lumbung'], 2.4, 0.6); } else { instanced(P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung); }
+if (RIMBA) sprites(fortTrees, ['04-pisang-v1', '04-pisang-v2', '05-semak-pakis-v2'], 1.9, 0.45); else instanced(P.pineGeo([0x467F45, 0x4F8A4A, 0x58944F]), fortTrees, propMat, true);
 // dusk for the final round: lower, redder sun and a violet sky, blended from the current light
 const duskFrom = {}, DUSK = { elev: 8, sun: new THREE.Color(0xff7a3c), sunI: 3.1, hemi: new THREE.Color(0xc7a6d8), hemiI: 0.5, fog: new THREE.Color(0xd98a78), sky: new THREE.Color(0xe39a86), exp: 0.9, turb: 9, ray: 3.2 };
 function setDusk(k) {
