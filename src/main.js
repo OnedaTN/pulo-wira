@@ -644,7 +644,8 @@ if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in 
   // horizon: a ring of green volcanic peaks beyond the sea
   const mm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false });
   const [mx, mz] = W.tileCenter(W.MID, W.FOLD_R);
-  for (let i = 0; i < 12; i++) { const a = Math.PI + 0.15 + i / 11 * (Math.PI - 0.3), d = 175 + (i % 3) * 25; // only behind the map (north): the camera always faces north const m = new THREE.Mesh(P.mountainGeo(i + 1), mm);
+  // mountains only behind the map (north): the camera always faces north
+  for (let i = 0; i < 12; i++) { const a = Math.PI + 0.15 + i / 11 * (Math.PI - 0.3), d = 175 + (i % 3) * 25; const m = new THREE.Mesh(P.mountainGeo(i + 1), mm);
     const w = 38 + (i * 13 % 5) * 8, h = 22 + (i * 7 % 4) * 9; m.scale.set(w, h, w * 0.9); m.position.set(mx + Math.cos(a) * d, -3, mz + Math.sin(a) * d); scene.add(m); }
   // thin chimney smoke: soft sprites rising and fading
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g2 = cv.getContext('2d'); const gr = g2.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(235,235,232,0.55)'); gr.addColorStop(1, 'rgba(235,235,232,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
