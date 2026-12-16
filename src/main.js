@@ -628,23 +628,23 @@ if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in 
     if (t === 'D') {
       smokes.push([cx + 0.6, W.heightAt(cx, cz) + 3.1, cz - 0.3]);
       const spots = [[1, 1], [-1, 1], [1, -1], [-1, -1]].filter(([a, b]) => free(c + a, r + b));
-      if (spots.length) { const [a, b] = spots[(c * 7 + r) % spots.length]; const [tx, tz] = W.tileCenter(c + a, r + b); const x = tx - a * W.TILE * 0.32, z = tz - b * W.TILE * 0.32;
-        (((c + r) & 1) ? bales : merus).push({ x, y: W.heightAt(x, z) - 0.05, z, ry: Math.atan2(cx - x, cz - z), s: ((c + r) & 1) ? 0.62 : 0.4 }); }
+      if (spots.length) { const [a, b] = spots[(c * 7 + r) % spots.length]; const [tx, tz] = W.tileCenter(c + a, r + b); const x = tx - a * W.TILE * 0.5, z = tz - b * W.TILE * 0.5; // on the shared tile corner, never over a unit
+        (((c + r) & 1) ? bales : merus).push({ x, y: W.heightAt(x, z) - 0.05, z, ry: Math.atan2(cx - x, cz - z), s: ((c + r) & 1) ? 0.42 : 0.32 }); }
     } else if (t === 'A' && ((c * 31 + r * 17) % 23) === 0) {
-      const x = cx + W.TILE * 0.33, z = cz - W.TILE * 0.33; candis.push({ x, y: W.heightAt(x, z) - 0.1, z, ry: R() * 0.3, s: 1 });
+      const x = cx + W.TILE * 0.5, z = cz - W.TILE * 0.5; candis.push({ x, y: W.heightAt(x, z) - 0.1, z, ry: R() * 0.3, s: 1 });
     }
   }
-  for (const t of W.TEAMS) { const [fc, fr] = W.FORTS[t]; for (const [a, b] of [[0, 3], [0, -3], [3, 0], [-3, 0]]) if (free(fc + a, fr + b)) { const [x, z] = W.tileCenter(fc + a, fr + b); gates.push({ x: x - a * 0.35, y: W.heightAt(x, z) - 0.05, z: z - b * 0.35, ry: a ? Math.PI / 2 : 0, s: 0.42 }); break; } }
+  for (const t of W.TEAMS) { const [fc, fr] = W.FORTS[t]; for (const [a, b] of [[0, 3], [0, -3], [3, 0], [-3, 0]]) if (free(fc + a, fr + b)) { const [x, z] = W.tileCenter(fc + a, fr + b); gates.push({ x: x - a * W.TILE * 0.5, y: W.heightAt(x, z) - 0.05, z: z - b * W.TILE * 0.5, ry: a ? Math.PI / 2 : 0, s: 0.42 }); break; } }
   const towers = [];
   for (const t of W.TEAMS) { const [fc, fr] = W.FORTS[t]; const sx = fc < W.MID ? 1 : -1, sz = fr > W.FOLD_R ? -1 : 1;
-    for (const [a, b] of [[2, 1], [1, 2], [-2, 1]]) { const c = fc + a * sx, r = fr + b * sz; if (free(c, r)) { const [x, z] = W.tileCenter(c, r); const px = x + sx * W.TILE * 0.33, pz = z - sz * W.TILE * 0.33; towers.push({ x: px, y: W.heightAt(px, pz) - 0.05, z: pz, ry: 0, s: 0.62 }); break; } } }
+    for (const [a, b] of [[2, 1], [1, 2], [-2, 1]]) { const c = fc + a * sx, r = fr + b * sz; if (free(c, r)) { const [x, z] = W.tileCenter(c, r); const px = x + sx * W.TILE * 0.5, pz = z - sz * W.TILE * 0.5; towers.push({ x: px, y: W.heightAt(px, pz) - 0.05, z: pz, ry: 0, s: 0.5 }); break; } } }
   instanced(P.towerGeo(), towers);
   instanced(P.baleGeo(), bales); instanced(P.meruGeo(7), merus); instanced(P.gateGeo(), gates);
-  for (const it of candis) { const m = new THREE.Mesh(P.candiGeo(0.17), propMat); m.position.set(it.x, it.y, it.z); m.rotation.y = it.ry; m.castShadow = m.receiveShadow = true; scene.add(m); }
+  for (const it of candis) { const m = new THREE.Mesh(P.candiGeo(0.12), propMat); m.position.set(it.x, it.y, it.z); m.rotation.y = it.ry; m.castShadow = m.receiveShadow = true; scene.add(m); }
   // horizon: a ring of green volcanic peaks beyond the sea
   const mm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false });
   const [mx, mz] = W.tileCenter(W.MID, W.FOLD_R);
-  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2 + 0.2, d = 165 + (i % 3) * 25; const m = new THREE.Mesh(P.mountainGeo(i + 1), mm);
+  for (let i = 0; i < 12; i++) { const a = Math.PI + 0.15 + i / 11 * (Math.PI - 0.3), d = 175 + (i % 3) * 25; // only behind the map (north): the camera always faces north const m = new THREE.Mesh(P.mountainGeo(i + 1), mm);
     const w = 38 + (i * 13 % 5) * 8, h = 22 + (i * 7 % 4) * 9; m.scale.set(w, h, w * 0.9); m.position.set(mx + Math.cos(a) * d, -3, mz + Math.sin(a) * d); scene.add(m); }
   // thin chimney smoke: soft sprites rising and fading
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g2 = cv.getContext('2d'); const gr = g2.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(235,235,232,0.55)'); gr.addColorStop(1, 'rgba(235,235,232,0)'); g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
@@ -752,7 +752,8 @@ for (const team of W.TEAMS) {
     const ux = Math.sign(dc) || 1, uz = Math.sign(dr) || 1; const cx = nx + ux * 1.2, cz = nz + uz * 1.2; // outer corner keeps the centre free
     if (t === 'R' || t === 'D') continue;
     const k = (c + dc + r + dr) & 1;
-    if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.8, sv: [0.8, 0.98, 0.8] }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 1.25 }); }
+    if (RIMBA && ring === 1) { if (R() < 0.5) fortTrees.push({ x: nx + ux * 1.35, y: W.heightAt(nx + ux * 1.35, nz + uz * 1.35) - 0.08, z: nz + uz * 1.35, ry: R() * 6, s: 0.55 }); } // army muster ring: kept open so units are never hidden
+    else if (ring === 1) { if ((dc + dr) & 1) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.8, sv: [0.8, 0.98, 0.8] }); else fortLumbung.push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 1.25 }); }
     else if (ring === 3) { if (R() < 0.2) fortHouses[k].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.72, sv: [0.72, 0.88, 0.72] }); }
     else if (R() < (PADANG ? 0.45 : 0.55)) fortHouses[k ^ 1].push({ x: cx, y: W.heightAt(cx, cz) - 0.04, z: cz, ry: Math.atan2(x - cx, z - cz), s: 0.78, sv: [0.78, 0.95, 0.78] });
     else fortTrees.push({ x: cx, y: W.heightAt(cx, cz) - 0.08, z: cz, ry: R() * 6, s: 0.75 + R() * 0.3 });

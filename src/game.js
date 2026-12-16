@@ -80,7 +80,7 @@ export function initGame(ctx) {
       if (u.dead) return;
       const hex = team === 'neutral' ? 0x4A4A4A : { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 }[team];
       const n = T.hero ? 1 : SQUAD[type] || 1;
-      const m = M.squad(base, hex, (T.hero ? M.MODEL_H.hero : M.MODEL_H[type] || M.MODEL_H.unit) * (n > 1 ? 0.72 : 1), n);
+      const m = M.squad(base, hex, (T.hero ? M.MODEL_H.hero : M.MODEL_H[type] || M.MODEL_H.unit) * (n > 1 ? 0.84 : 1), n);
       u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; u.members = m.members || null; u.squadN = n; showMembers(u); g.add(u.mdl); u.vis.material.visible = false;
       u.mixer.addEventListener('finished', (e) => { if (e.action !== u.acts.Death && !u.dead) play(u, 'Idle'); });
       const [fc, fr] = W.FORTS[team] || [W.MID, W.FOLD_R]; const [cx, cz] = W.tileCenter(W.MID, W.FOLD_R), [px, pz] = W.tileCenter(c, r);
