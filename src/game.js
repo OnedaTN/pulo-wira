@@ -42,7 +42,7 @@ export function initGame(ctx) {
   const skillReady = (u, i) => hasMana(u) ? (u.mana || 0) >= MANA_COST[i] : !u.cd[i];
   const TEAM_CSS = { blue: '#2F7DF0', red: '#E04B3F', green: '#2FA84F', purple: '#8E4FD0', neutral: '#9A9A9A' };
   function hpCanvas(u) {
-    if (u.mana == null) u.mana = hasMana(u) ? 4 : 0;
+    if (u.mana == null) u.mana = hasMana(u) ? 4 : 0; showMembers(u);
     const cv = u.hpCv, g = cv.getContext('2d'); const f = Math.max(0, u.hpShown / u.maxHp), mm = hasMana(u);
     g.clearRect(0, 0, 128, 32);
     g.fillStyle = 'rgba(12,16,24,.88)'; g.beginPath(); g.roundRect(0, 0, 128, mm ? 30 : 20, 5); g.fill();
@@ -79,8 +79,9 @@ export function initGame(ctx) {
     if (!T.model && M.hasModel(type)) M.loadModel(type).then((base) => {
       if (u.dead) return;
       const hex = team === 'neutral' ? 0x4A4A4A : { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 }[team];
-      const m = M.instance(base, hex, T.hero ? M.MODEL_H.hero : M.MODEL_H[type] || M.MODEL_H.unit);
-      u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; g.add(u.mdl); u.vis.material.visible = false;
+      const n = T.hero ? 1 : SQUAD[type] || 1;
+      const m = M.squad(base, hex, (T.hero ? M.MODEL_H.hero : M.MODEL_H[type] || M.MODEL_H.unit) * (n > 1 ? 0.72 : 1), n);
+      u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; u.members = m.members || null; u.squadN = n; showMembers(u); g.add(u.mdl); u.vis.material.visible = false;
       u.mixer.addEventListener('finished', (e) => { if (e.action !== u.acts.Death && !u.dead) play(u, 'Idle'); });
       const [fc, fr] = W.FORTS[team] || [W.MID, W.FOLD_R]; const [cx, cz] = W.tileCenter(W.MID, W.FOLD_R), [px, pz] = W.tileCenter(c, r);
       u.mdl.rotation.y = Math.atan2(cx - px, cz - pz); play(u, 'Idle'); if (u.items && u.items.length) dress(u, u.items);
@@ -88,6 +89,9 @@ export function initGame(ctx) {
     }).catch((e) => console.warn('model', type, e));
     return u;
   }
+  // troops show as a squad; fallen soldiers leave the formation as HP drops
+  const SQUAD = { prajurit: 4, pemanah: 3, preman: 3, jagabaya: 3, elang: 2 };
+  function showMembers(u) { if (!u.members) return; const k = Math.max(1, Math.ceil(u.squadN * Math.max(0, u.hp) / u.maxHp)); u.members.forEach((m, i) => { m.visible = i < k; }); }
   // animation clips on the 3D models (no-ops for sprite units)
   function play(u, name, once = false) {
     if (!u.acts) return 0; const a = u.acts[name] || (name === 'Run' ? u.acts.Walk : name === 'Hit' ? u.acts.Block : null); if (!a) return 0;

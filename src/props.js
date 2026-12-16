@@ -121,6 +121,9 @@ export function houseGeo(roofHex = 0x5A4630, wallHex = 0x9A6238) {
   const wood = 0x5E3B22, woodL = 0x7A5130, stone = 0x8C877C;
   const bamboo = red ? 0xC9A46A : 0xB8955C, bambooD = red ? 0xA9844E : 0x987642;
   const thatch = red ? 0x8E4B2A : 0x6B5434, thatchL = red ? 0xA85E36 : 0x84694A, thatchD = red ? 0x6E3820 : 0x4E3C25;
+  const straw = roofHex === 0x9C7E4E || roofHex === 0x7E6440; // rimba: dry straw (alang-alang) roofs
+  const [th2, thL2, thD2] = roofHex === 0x9C7E4E ? [0xA8884F, 0xC2A263, 0x7E6438] : [0x8C7346, 0xA68A57, 0x65512F];
+  const thatchF = straw ? th2 : thatch, thatchLF = straw ? thL2 : thatchL, thatchDF = straw ? thD2 : thatchD;
   const legH = 0.95, fy = legH + 0.06;
   for (const x of [-0.85, 0, 0.85]) for (const z of [-0.6, 0.6, 1.15]) { B(0.24, 0.14, 0.24, x, 0.07, z, stone, 0.1); B(0.11, legH - 0.1, 0.11, x, 0.1 + (legH - 0.1) / 2, z, wood, 0.05); }
   for (const z of [-0.6, 0.6]) B(1.9, 0.06, 0.06, 0, 0.45, z, wood);                       // cross braces
@@ -148,19 +151,19 @@ export function houseGeo(roofHex = 0x5A4630, wallHex = 0x9A6238) {
   B(1.0, 0.05, 0.05, -0.45, fy + 0.42, 1.24, woodL); for (let k = 0; k < 6; k++) B(0.035, 0.38, 0.035, -0.9 + k * 0.17, fy + 0.22, 1.24, woodL);
   for (let i = 0; i < 4; i++) B(0.42, 0.05, 0.16, 0.37, fy - 0.15 - i * 0.24, 1.38 + i * 0.16, woodL);     // ladder
   for (const sx of [-1, 1]) { const r = new THREE.BoxGeometry(0.05, 1.15, 0.05); r.rotateX(0.55); r.translate(0.37 + sx * 0.23, fy - 0.45, 1.58); parts.push(paint(r, wood)); }
-  // layered gable roof: steep thatch slabs, overhanging eaves, gable ends, ridge with upturned horns
+  // layered gable roof: steep thatchF slabs, overhanging eaves, gable ends, ridge with upturned horns
   const ry0 = wy + wh + 0.02, rise = 1.15, half = 1.15, slope = Math.atan2(rise, half), slab = Math.hypot(rise, half) + 0.25;
   for (const sz of [-1, 1]) for (let l = 0; l < 3; l++) {
-    parts.push(paint(T(rotSlab(2.55 - l * 0.08, slab - l * 0.35, slope, sz), 0, ry0 + rise + 0.04 + l * 0.07, 0), [thatch, thatchL, thatchD][l], 0.1));
+    parts.push(paint(T(rotSlab(2.55 - l * 0.08, slab - l * 0.35, slope, sz), 0, ry0 + rise + 0.04 + l * 0.07, 0), [thatchF, thatchLF, thatchDF][l], 0.1));
   }
   const gab = new THREE.BufferGeometry();
   gab.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -half + 0.05, 0, 0, half - 0.05, 0, rise - 0.05, 0], 3));
   for (const sx of [-1, 1]) { const g = gab.clone(); g.translate(sx * 0.93, ry0, 0); if (sx < 0) { g.index = null; const a = g.attributes.position.array; [a[3], a[4], a[5], a[6], a[7], a[8]] = [a[6], a[7], a[8], a[3], a[4], a[5]]; } parts.push(paint(g, bambooD)); }
-  B(2.75, 0.12, 0.14, 0, ry0 + rise + 0.12, 0, thatchD);
-  for (const sx of [-1, 1]) { const h = new THREE.ConeGeometry(0.06, 0.45, 4); h.rotateZ(-sx * 0.5); h.translate(sx * 1.42, ry0 + rise + 0.3, 0); parts.push(paint(h, thatchD)); }
+  B(2.75, 0.12, 0.14, 0, ry0 + rise + 0.12, 0, thatchDF);
+  for (const sx of [-1, 1]) { const h = new THREE.ConeGeometry(0.06, 0.45, 4); h.rotateZ(-sx * 0.5); h.translate(sx * 1.42, ry0 + rise + 0.3, 0); parts.push(paint(h, thatchDF)); }
   return merge(parts);
 }
-// one thatch slab of a gable roof: hinged at the ridge (y=0,z=0), sloping down toward side sz (+1 front / -1 back)
+// one thatchF slab of a gable roof: hinged at the ridge (y=0,z=0), sloping down toward side sz (+1 front / -1 back)
 function rotSlab(w, len, slope, sz) {
   const g = new THREE.BoxGeometry(w, 0.09, len); g.translate(0, 0, len / 2); g.rotateX(slope); if (sz < 0) g.rotateY(Math.PI); return g;
 }
@@ -519,5 +522,137 @@ export function flowerGeo(c = 0xF4F1E8) {
   const parts = [];
   parts.push(paint(T(new THREE.CylinderGeometry(0.012, 0.012, 0.32, 3), 0, 0.16, 0), 0x4C6B2E));
   parts.push(paint(T(new THREE.IcosahedronGeometry(0.06, 0), 0, 0.34, 0), c));
+  return merge(parts);
+}
+
+// lush tropical broadleaf tree (rimba): a short trunk under a dense, lumpy crown of many leaf clusters
+export function jungleTreeGeo(variant = 0) {
+  const parts = [];
+  const H = 1.9 + variant * 0.5;
+  const trunk = new THREE.CylinderGeometry(0.13, 0.26, H, 6); parts.push(paint(T(trunk, 0, H / 2, 0), 0x5A4128, 0.2));
+  const br = new THREE.CylinderGeometry(0.05, 0.09, 1.0, 4); br.rotateZ(0.8); parts.push(paint(T(br, 0.35, H * 0.75, 0), 0x5A4128));
+  const greens = [0x1E4A1A, 0x2A5E22, 0x386F29, 0x4A8432, 0x5E9A3A];
+  let s = 11 + variant * 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const n = 16 + variant * 4;
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * (1.15 + variant * 0.25), up = rnd();
+    const x = Math.cos(a) * rr, z = Math.sin(a) * rr, y = H + 0.35 + up * 1.3 - rr * 0.35;
+    const r = 0.42 + rnd() * 0.36;
+    const g = new THREE.IcosahedronGeometry(r, 1); g.scale(1, 0.78, 1);
+    const shade = Math.min(4, Math.floor((y - H) / 0.45 + rnd() * 1.6)); // lighter on top
+    parts.push(paint(T(g, x, y, z), greens[Math.max(0, shade)], 0.12));
+  }
+  return merge(parts);
+}
+// coconut palm with a fuller, drooping crown (rimba)
+export function palmGeoLush(variant = 0) {
+  const parts = [];
+  const H = 4.4 + variant * 0.8, bend = 0.7 + variant * 0.5;
+  const trunk = new THREE.CylinderGeometry(0.12, 0.21, H, 6, 9); trunk.translate(0, H / 2, 0);
+  const p = trunk.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) / H; p.setX(i, p.getX(i) + y * y * bend); const ring = (Math.round(p.getY(i) / H * 9) % 2) ? 1.06 : 1; p.setZ(i, p.getZ(i) * ring); }
+  parts.push(paint(trunk, 0x7C6146, 0.2));
+  const top = new THREE.Vector3(bend, H, 0);
+  const nLeaf = 13;
+  for (let i = 0; i < nLeaf; i++) {
+    const L = 2.3 + (i % 3) * 0.35, w = 0.36, seg = 6, pos = [];
+    const pt = (t, side) => { const x = t * L, y = 0.5 * Math.sin(t * 1.9) - t * t * 1.5; return [x, y, side * w * Math.sin(Math.PI * Math.min(1, t * 1.15)) * (1 - t * 0.35)]; };
+    for (let k = 0; k < seg; k++) {
+      const t0 = k / seg, t1 = (k + 1) / seg; const a = pt(t0, 0), b = pt(t1, 0), c0 = pt(t0, 1), c1 = pt(t1, 1), d0 = pt(t0, -1), d1 = pt(t1, -1);
+      const drop = (q) => [q[0], q[1] - Math.abs(q[2]) * 0.5, q[2]];
+      pos.push(...a, ...drop(c0), ...b, ...b, ...drop(c0), ...drop(c1), ...a, ...b, ...drop(d0), ...b, ...drop(d1), ...drop(d0));
+    }
+    const leaf = new THREE.BufferGeometry(); leaf.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); leaf.computeVertexNormals();
+    leaf.rotateZ(0.15 - (i % 3) * 0.12); leaf.rotateY((i / nLeaf) * Math.PI * 2 + variant * 0.7); leaf.translate(top.x, top.y, top.z);
+    parts.push(paint(leaf, [0x3E7B2C, 0x4C8C32, 0x5A9A38][i % 3], 0.15));
+  }
+  for (let i = 0; i < 4; i++) { const nut = new THREE.IcosahedronGeometry(0.15, 0); nut.translate(top.x + Math.cos(i * 1.6) * 0.2, top.y - 0.22, Math.sin(i * 1.6) * 0.2); parts.push(paint(nut, 0x5E4520)); }
+  return merge(parts);
+}
+// fern / jungle shrub (rimba undergrowth)
+export function fernGeo() {
+  const parts = [];
+  for (let i = 0; i < 9; i++) {
+    const L = 0.75 + (i % 3) * 0.15, w = 0.16;
+    const v = [0, 0, 0, L * 0.5, 0.42, -w, L * 0.5, 0.48, w, L, 0.18, 0];
+    const idx = [0, 1, 2, 1, 3, 2];
+    const pos = []; for (const k of idx) pos.push(v[k * 3], v[k * 3 + 1], v[k * 3 + 2]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    g.rotateY(i / 9 * Math.PI * 2 + (i % 2) * 0.3); parts.push(paint(g, [0x2C5A22, 0x3B7029, 0x4A8030][i % 3], 0.15));
+  }
+  return merge(parts);
+}
+
+// Bali-style bale: raised stone plinth, carved red posts, two-tier dark ijuk roof
+export function baleGeo() {
+  const parts = [];
+  parts.push(paint(T(new THREE.BoxGeometry(2.0, 0.45, 2.0), 0, 0.22, 0), 0x8A7E6E, 0.08));
+  parts.push(paint(T(new THREE.BoxGeometry(2.2, 0.08, 2.2), 0, 0.47, 0), 0x6E6458));
+  for (const [x, z] of [[-0.75, -0.75], [0.75, -0.75], [-0.75, 0.75], [0.75, 0.75]]) parts.push(paint(T(new THREE.BoxGeometry(0.14, 1.3, 0.14), x, 1.15, z), 0x7A3A22));
+  parts.push(paint(T(new THREE.BoxGeometry(1.7, 0.1, 1.7), 0, 1.8, 0), 0x5A3A22));
+  const r1 = new THREE.ConeGeometry(1.75, 0.8, 4, 1, true); r1.rotateY(Math.PI / 4); parts.push(paint(T(r1, 0, 2.2, 0), 0x2E2620, 0.1));
+  const r2 = new THREE.ConeGeometry(0.95, 0.8, 4); r2.rotateY(Math.PI / 4); parts.push(paint(T(r2, 0, 2.75, 0), 0x3A3028, 0.1));
+  parts.push(paint(T(new THREE.ConeGeometry(0.12, 0.4, 6), 0, 3.25, 0), 0xB89A55));
+  return merge(parts);
+}
+// Bali meru: stone base and a stack of shrinking black ijuk roofs (odd count)
+export function meruGeo(tiers = 7) {
+  const parts = [];
+  parts.push(paint(T(new THREE.BoxGeometry(1.5, 0.6, 1.5), 0, 0.3, 0), 0x8A7E6E, 0.08));
+  parts.push(paint(T(new THREE.BoxGeometry(1.0, 0.9, 1.0), 0, 1.05, 0), 0xA0563A, 0.08));
+  let y = 1.5, w = 1.55;
+  for (let i = 0; i < tiers; i++) {
+    const r = new THREE.ConeGeometry(w, 0.42, 4, 1, true); r.rotateY(Math.PI / 4); parts.push(paint(T(r, 0, y + 0.21, 0), i % 2 ? 0x2A231E : 0x342B24, 0.1));
+    parts.push(paint(T(new THREE.BoxGeometry(w * 0.45, 0.22, w * 0.45), 0, y + 0.5, 0), 0x2A2018));
+    y += 0.5; w *= 0.84;
+  }
+  parts.push(paint(T(new THREE.ConeGeometry(0.1, 0.5, 6), 0, y + 0.25, 0), 0xB89A55));
+  return merge(parts);
+}
+// candi bentar: split gate of two mirrored stepped brick towers
+export function gateGeo() {
+  const parts = [];
+  for (const sx of [-1, 1]) {
+    let y = 0, w = 1.1;
+    for (let i = 0; i < 6; i++) { const h = i === 0 ? 1.1 : 0.42; parts.push(paint(T(new THREE.BoxGeometry(w, h, w * 0.9), sx * (0.55 + w / 2 - (1.1 - w) / 2), y + h / 2, 0), i % 2 ? 0xA65436 : 0xB4603E, 0.08)); y += h; w *= 0.82; }
+    parts.push(paint(T(new THREE.ConeGeometry(0.16, 0.5, 6), sx * 0.95, y + 0.25, 0), 0x8A7E6E));
+  }
+  parts.push(paint(T(new THREE.BoxGeometry(3.6, 0.2, 1.4), 0, 0.1, 0), 0x8A7E6E));
+  return merge(parts);
+}
+// distant volcanic mountain for the horizon
+export function mountainGeo(seed = 1) {
+  let s = seed * 9301 + 49297; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const g = new THREE.ConeGeometry(1, 1, 28, 6); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i) + 0.5; const k = 1 + (rnd() - 0.5) * 0.18 * (1 - y); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, Math.pow(y, 1.25) - 0.5 + (rnd() - 0.5) * 0.03); }
+  g.computeVertexNormals(); g.translate(0, 0.5, 0);
+  const col = []; for (let i = 0; i < p.count; i++) { const y = p.getY(i); const c = new THREE.Color().lerpColors(new THREE.Color(0x3F5A3A), new THREE.Color(0x6E7A6A), Math.min(1, y * 1.3)); col.push(c.r, c.g, c.b); }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g;
+}
+
+// beringin: thick buttressed trunk, hanging aerial roots, a wide flat crown
+export function banyanGeo() {
+  const parts = [];
+  parts.push(paint(T(new THREE.CylinderGeometry(0.32, 0.55, 2.4, 7), 0, 1.2, 0), 0x5A4630, 0.15));
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; const b = new THREE.BoxGeometry(0.16, 0.7, 0.6); b.rotateY(a); parts.push(paint(T(b, Math.cos(a) * 0.45, 0.3, Math.sin(a) * 0.45), 0x5A4630)); }
+  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; const br = new THREE.CylinderGeometry(0.08, 0.16, 1.8, 5); br.rotateZ(1.0); br.rotateY(a); parts.push(paint(T(br, Math.cos(a) * 0.7, 2.6, -Math.sin(a) * 0.7), 0x5A4630)); }
+  let s = 77; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  for (let i = 0; i < 14; i++) { const a = rnd() * 6.28, rr = 0.4 + rnd() * 1.4; const root = new THREE.CylinderGeometry(0.025, 0.04, 2.2, 3); parts.push(paint(T(root, Math.cos(a) * rr, 1.6, Math.sin(a) * rr), 0x6B5A44)); }
+  const greens = [0x1E4A1A, 0x2A5E22, 0x386F29, 0x4A8432];
+  for (let i = 0; i < 22; i++) { const a = rnd() * 6.28, rr = Math.sqrt(rnd()) * 2.1; const r = 0.55 + rnd() * 0.4; const g = new THREE.IcosahedronGeometry(r, 1); g.scale(1, 0.6, 1); const y = 3.0 + rnd() * 0.9 - rr * 0.2; parts.push(paint(T(g, Math.cos(a) * rr, y, Math.sin(a) * rr), greens[Math.min(3, Math.floor((y - 2.8) / 0.35))], 0.12)); }
+  return merge(parts);
+}
+// pisang: soft trunk and a few big paddle leaves
+export function bananaGeo() {
+  const parts = [];
+  parts.push(paint(T(new THREE.CylinderGeometry(0.1, 0.16, 1.5, 6), 0, 0.75, 0), 0x6E7A3E, 0.15));
+  for (let i = 0; i < 7; i++) {
+    const L = 1.3 + (i % 2) * 0.3, w = 0.34, pos = [], seg = 5;
+    const pt = (t, sd) => [t * L, 0.35 * Math.sin(t * 2.2) - t * t * 0.7, sd * w * Math.sin(Math.PI * Math.min(1, t * 1.05 + 0.05))];
+    for (let k = 0; k < seg; k++) { const t0 = k / seg, t1 = (k + 1) / seg; const a = pt(t0, 0), b = pt(t1, 0), c0 = pt(t0, 1), c1 = pt(t1, 1), d0 = pt(t0, -1), d1 = pt(t1, -1); pos.push(...a, ...c0, ...b, ...b, ...c0, ...c1, ...a, ...b, ...d0, ...b, ...d1, ...d0); }
+    const leaf = new THREE.BufferGeometry(); leaf.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); leaf.computeVertexNormals();
+    leaf.rotateZ(0.45 - (i % 3) * 0.15); leaf.rotateY(i / 7 * Math.PI * 2); leaf.translate(0, 1.45, 0);
+    parts.push(paint(leaf, [0x4A8432, 0x5A9A38, 0x3E7B2C][i % 3], 0.12));
+  }
   return merge(parts);
 }
