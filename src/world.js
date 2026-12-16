@@ -27,10 +27,13 @@ const V0 = [4, -28], T0 = [-41, -16], M0 = [49, -16], BAY = [4, 40];
 export const VOLCANO = [wx(V0[0]), wz(V0[1])];
 export const TERRACE = [wx(T0[0]), wz(T0[1])];
 export const MESA = [wx(M0[0]), wz(M0[1])];
-const RIVERS = [
-  [[-7, -3], [-10.5, 3], [-8, 14], [-2, 27], [0.5, 36]],
-  [[15, -3], [18.5, 3], [16, 14], [10, 27], [7.5, 36]],
-].map((pl) => pl.map(([x, z]) => [wx(x), wz(z)]));
+// one winding river per quadrant (tile coords, south-west quadrant; mirrored east here and north by isRiver):
+// from the inland sea, curling past the north side of the keraton, out to the west coast
+const RIVER_T = [[17, 19], [15.5, 19.6], [14, 20], [12, 20.2], [10.5, 20], [9, 20.6], [7, 21], [5, 21.4], [3.5, 22]];
+const tc = (c, r) => [X0 + c * TILE + TILE / 2, Z0 + r * TILE + TILE / 2];
+const RIVERS = [RIVER_T.map(([c, r]) => tc(c, r)), RIVER_T.map(([c, r]) => tc(2 * MID - c, r))];
+// a rocky hill per quadrant, north-west of the keraton
+const HILLS = [[7.6, 17.6]].flatMap(([c, r]) => [[c, r], [2 * MID - c, r], [c, 2 * FOLD_R - r], [2 * MID - c, 2 * FOLD_R - r]]).map(([c, r]) => tc(c, r));
 const lv = (pts) => pts.map(([x, z]) => [V0[0] + x * HS, V0[1] + z * HS]);
 const LAVA = [lv([[2.5, 3.5], [5, 8.5], [7, 12.5]]), lv([[-2.5, 3.5], [-5, 8.5], [-7, 12.5]])];
 
@@ -129,6 +132,10 @@ export function rawHeight(xw, zw) {
     if (ds < 1.15) h = mix(h, -3.2, sstep(1.15, 0.85, ds));
     const dx = Math.abs(xw0 - scx) / TILE, dz = Math.abs(zw0 - scz) / TILE; // straits to the open sea
     if (dz > 2 && dz < 12 && dx < 2) h = mix(h, -3, sstep(2, 1.3, dx + 0.25 * N.fbm(dz * 0.4, dx * 0.4, 2)));
+    for (const [hx, hz] of HILLS) { // rocky hill: steep sides, lumpy top
+      const dh = Math.hypot(xw0 - hx, zw0 - hz) / TILE + 0.25 * N.fbm(Math.abs(xw0 - AXIS) * 0.2, Math.abs(zw0 - scz) * 0.2, 2);
+      if (dh < 2.4 && h > 0.2) h += sstep(2.4, 0.9, dh) * (4.6 + N.ridge(Math.abs(xw0 - AXIS) * 0.35, Math.abs(zw0 - scz) * 0.35, 2) * 1.4);
+    }
   }
   const wi = tileField(xw, zw, isRiver);
   if (wi > 0) h = mix(h, Math.min(h, -1.5), sstep(0.42, 0.72, wi));

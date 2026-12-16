@@ -602,7 +602,7 @@ export function meruGeo(tiers = 7) {
   parts.push(paint(T(new THREE.BoxGeometry(1.0, 0.9, 1.0), 0, 1.05, 0), 0xA0563A, 0.08));
   let y = 1.5, w = 1.55;
   for (let i = 0; i < tiers; i++) {
-    const r = new THREE.ConeGeometry(w, 0.42, 4, 1, true); r.rotateY(Math.PI / 4); parts.push(paint(T(r, 0, y + 0.21, 0), i % 2 ? 0x2A231E : 0x342B24, 0.1));
+    const r = new THREE.ConeGeometry(w, 0.42, 4, 1, true); r.rotateY(Math.PI / 4); parts.push(paint(T(r, 0, y + 0.21, 0), i % 2 ? 0x4A3E32 : 0x564836, 0.1));
     parts.push(paint(T(new THREE.BoxGeometry(w * 0.45, 0.22, w * 0.45), 0, y + 0.5, 0), 0x2A2018));
     y += 0.5; w *= 0.84;
   }
@@ -654,5 +654,18 @@ export function bananaGeo() {
     leaf.rotateZ(0.45 - (i % 3) * 0.15); leaf.rotateY(i / 7 * Math.PI * 2); leaf.translate(0, 1.45, 0);
     parts.push(paint(leaf, [0x4A8432, 0x5A9A38, 0x3E7B2C][i % 3], 0.12));
   }
+  return merge(parts);
+}
+
+// wooden lookout tower (menara jaga) on four legs with a thatched roof
+export function towerGeo() {
+  const parts = [];
+  for (const [x, z] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) { const l = new THREE.CylinderGeometry(0.06, 0.08, 3.0, 5); l.rotateZ(x * -0.08); l.rotateX(z * 0.08); parts.push(paint(T(l, x * 0.92, 1.5, z * 0.92), 0x6B4E30)); }
+  for (const y of [0.9, 1.8]) { parts.push(paint(T(new THREE.BoxGeometry(0.9, 0.05, 0.05), 0, y, 0.43), 0x5A3F26)); parts.push(paint(T(new THREE.BoxGeometry(0.05, 0.05, 0.9), 0.43, y, 0), 0x5A3F26)); }
+  parts.push(paint(T(new THREE.BoxGeometry(1.25, 0.12, 1.25), 0, 3.0, 0), 0x7A5A38));
+  for (const [x, z, w, d] of [[0, 0.6, 1.25, 0.05], [0, -0.6, 1.25, 0.05], [0.6, 0, 0.05, 1.25], [-0.6, 0, 0.05, 1.25]]) parts.push(paint(T(new THREE.BoxGeometry(w, 0.4, d), x, 3.25, z), 0x8C6A44));
+  for (const [x, z] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) parts.push(paint(T(new THREE.BoxGeometry(0.06, 0.8, 0.06), x, 3.45, z), 0x5A3F26));
+  const roof = new THREE.ConeGeometry(1.05, 0.9, 4); roof.rotateY(Math.PI / 4); parts.push(paint(T(roof, 0, 4.25, 0), 0xA8884F, 0.12));
+  for (let i = 0; i < 7; i++) parts.push(paint(T(new THREE.BoxGeometry(0.5, 0.05, 0.12), 0.25, 0.3 + i * 0.4, 0.62), 0x6B4E30));
   return merge(parts);
 }

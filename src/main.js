@@ -283,8 +283,8 @@ const GRID_GLSL = `
     float lum = dot(col, vec3(0.3, 0.59, 0.11));
     col = mix(col, mix(col, vec3(lum), 0.45) * 0.72, dim);
     ${RIMBA ? `float n2 = fnoise(wp.xz * 0.11 + vec2(-uTime * 0.04, uTime * 0.015)); // rolling white cloud banks, shaded in their folds
-    vec3 cloud = mix(vec3(0.56, 0.6, 0.62), vec3(0.95, 0.96, 0.97), smoothstep(0.2, 0.85, n * 0.6 + n2 * 0.5));
-    float thick = smoothstep(0.0, 0.45, unexp);
+    vec3 cloud = mix(vec3(0.74, 0.77, 0.78), vec3(0.93, 0.94, 0.94), smoothstep(0.2, 0.85, n * 0.6 + n2 * 0.5));
+    float thick = smoothstep(0.0, 0.5, unexp) * 0.72;
     return mix(col, cloud, thick);` : `vec3 cloud = mix(vec3(0.50, 0.54, 0.60), vec3(0.68, 0.70, 0.75), n); // light morning mist, the land faintly shows through
     return mix(col, cloud * 0.8 + col * 0.22, unexp * 0.9);`}
   }
@@ -629,12 +629,16 @@ if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in 
       smokes.push([cx + 0.6, W.heightAt(cx, cz) + 3.1, cz - 0.3]);
       const spots = [[1, 1], [-1, 1], [1, -1], [-1, -1]].filter(([a, b]) => free(c + a, r + b));
       if (spots.length) { const [a, b] = spots[(c * 7 + r) % spots.length]; const [tx, tz] = W.tileCenter(c + a, r + b); const x = tx - a * W.TILE * 0.32, z = tz - b * W.TILE * 0.32;
-        (((c + r) & 1) ? bales : merus).push({ x, y: W.heightAt(x, z) - 0.05, z, ry: Math.atan2(cx - x, cz - z), s: ((c + r) & 1) ? 0.62 : 0.5 }); }
+        (((c + r) & 1) ? bales : merus).push({ x, y: W.heightAt(x, z) - 0.05, z, ry: Math.atan2(cx - x, cz - z), s: ((c + r) & 1) ? 0.62 : 0.4 }); }
     } else if (t === 'A' && ((c * 31 + r * 17) % 23) === 0) {
       const x = cx + W.TILE * 0.33, z = cz - W.TILE * 0.33; candis.push({ x, y: W.heightAt(x, z) - 0.1, z, ry: R() * 0.3, s: 1 });
     }
   }
   for (const t of W.TEAMS) { const [fc, fr] = W.FORTS[t]; for (const [a, b] of [[0, 3], [0, -3], [3, 0], [-3, 0]]) if (free(fc + a, fr + b)) { const [x, z] = W.tileCenter(fc + a, fr + b); gates.push({ x: x - a * 0.35, y: W.heightAt(x, z) - 0.05, z: z - b * 0.35, ry: a ? Math.PI / 2 : 0, s: 0.42 }); break; } }
+  const towers = [];
+  for (const t of W.TEAMS) { const [fc, fr] = W.FORTS[t]; const sx = fc < W.MID ? 1 : -1, sz = fr > W.FOLD_R ? -1 : 1;
+    for (const [a, b] of [[2, 1], [1, 2], [-2, 1]]) { const c = fc + a * sx, r = fr + b * sz; if (free(c, r)) { const [x, z] = W.tileCenter(c, r); const px = x + sx * W.TILE * 0.33, pz = z - sz * W.TILE * 0.33; towers.push({ x: px, y: W.heightAt(px, pz) - 0.05, z: pz, ry: 0, s: 0.62 }); break; } } }
+  instanced(P.towerGeo(), towers);
   instanced(P.baleGeo(), bales); instanced(P.meruGeo(7), merus); instanced(P.gateGeo(), gates);
   for (const it of candis) { const m = new THREE.Mesh(P.candiGeo(0.17), propMat); m.position.set(it.x, it.y, it.z); m.rotation.y = it.ry; m.castShadow = m.receiveShadow = true; scene.add(m); }
   // horizon: a ring of green volcanic peaks beyond the sea
@@ -650,7 +654,7 @@ if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in 
 }
 if (RIMBA) { // kabut perang as real cloud banks: two soft layers floating over unexplored land (covers trees and houses too)
   const [bx, bz] = W.tileCenter(W.MID, W.FOLD_R);
-  for (const [y, k, a0] of [[6.2, 0, 1.0], [8.0, 1, 0.75]]) {
+  for (const [y, k, a0] of [[1.6, 0, 0.5], [3.4, 1, 0.45], [5.4, 2, 0.4], [7.4, 3, 0.32]]) {
     const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...gridU, uK: { value: k }, uA: { value: a0 } },
       vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: `uniform sampler2D uFogTex; uniform vec2 uGridOrigin; uniform float uTile; uniform vec2 uDims; uniform float uTime; uniform float uK; uniform float uA; varying vec3 vW;
@@ -662,12 +666,12 @@ if (RIMBA) { // kabut perang as real cloud banks: two soft layers floating over 
           vec2 uv = clamp(g / uDims, vec2(0.5) / uDims, vec2(1.0) - vec2(0.5) / uDims);
           float v = texture2D(uFogTex, uv).r;
           vec2 o = max(max(-g, g - uDims), vec2(0.0)); v *= 1.0 - smoothstep(0.0, 4.0, length(o));
-          vec2 q = vW.xz * (0.075 + uK * 0.03) + vec2(uTime * 0.025, uTime * 0.012) * (1.0 + uK) + uK * 13.0;
+          vec2 q = vec2(vW.x * 0.045, vW.z * 0.11) * (1.0 + uK * 0.25) + vec2(uTime * 0.03, uTime * 0.008) * (1.0 + uK * 0.5) + uK * 13.0; // stretched: long low wisps
           float n = fbm(q);
           float unexp = 1.0 - smoothstep(0.12 + n * 0.25, 0.42 + n * 0.25, v);
-          float a = clamp(unexp * (1.25 + uK * 0.2) - (1.0 - n) * (0.35 + uK * 0.35), 0.0, 1.0) * uA;
+          float a = unexp * smoothstep(0.3, 0.75, n) * uA;
           float lit = clamp(0.55 + (fbm(q + vec2(0.06, 0.04)) - n) * -6.0 + n * 0.45, 0.0, 1.0); // fake sun on the puffs
-          vec3 col = mix(vec3(0.52, 0.56, 0.6), vec3(0.96, 0.96, 0.95), lit);
+          vec3 col = mix(vec3(0.74, 0.77, 0.78), vec3(0.97, 0.97, 0.96), lit);
           gl_FragColor = vec4(col, a);
           #include <colorspace_fragment>
         }` });
@@ -755,7 +759,7 @@ for (const team of W.TEAMS) {
   }
 }
 for (const it of [...fortHouses[0], ...fortHouses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
-instanced(P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung);
+instanced(RIMBA ? P.houseGeo(0x9C7E4E, 0x8E6A44) : P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(RIMBA ? P.houseGeo(0x7E6440, 0x9A7450) : P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung);
 instanced(RIMBA ? P.bananaGeo() : P.pineGeo([0x467F45, 0x4F8A4A, 0x58944F]), fortTrees, RIMBA ? propMatDS : propMat, true);
 // dusk for the final round: lower, redder sun and a violet sky, blended from the current light
 const duskFrom = {}, DUSK = { elev: 8, sun: new THREE.Color(0xff7a3c), sunI: 3.1, hemi: new THREE.Color(0xc7a6d8), hemiI: 0.5, fog: new THREE.Color(0xd98a78), sky: new THREE.Color(0xe39a86), exp: 0.9, turb: 9, ray: 3.2 };
