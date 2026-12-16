@@ -92,7 +92,7 @@ export function initGame(ctx) {
   function play(u, name, once = false) {
     if (!u.acts) return 0; const a = u.acts[name] || (name === 'Run' ? u.acts.Walk : name === 'Hit' ? u.acts.Block : null); if (!a) return 0;
     if (u.cur === a && !once) return a.getClip().duration;
-    a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once; a.timeScale = once && animMode === 'fast' ? 1.6 : 1;
+    a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once; a.timeScale = once && animMode === 'fast' ? 1.6 : name === 'Walk' && a.getClip().duration > 2 ? 2.0 : name === 'Walk' ? 1.3 : 1;
     if (u.cur && u.cur !== a) a.crossFadeFrom(u.cur, 0.15, false); a.play(); u.cur = a; return a.getClip().duration;
   }
   function face(u, x, z) { if (u.mdl) u.mdl.rotation.y = Math.atan2(x - u.g.position.x, z - u.g.position.z); }
@@ -373,6 +373,7 @@ export function initGame(ctx) {
   window.PW_minimap = drawMinimap;
   // bottom-left: hero item slots + shop + recruit; selected unit's stats live in the ℹ️ long-press tip
   function unitCard(u) {
+    document.body.classList.toggle('hassel', !!u);
     const el = $('unitcard'), h = heroOf('blue');
     const slots = [0, 1, 2].map((i) => { const id = h && h.items[i]; return id ? `<span class="slot" data-tip="<b>${ITEMS[id].n}</b>${ITEMS[id].d}">${ITEMS[id].ic}</span>` : `<span class="slot empty" data-tip="Slot item kosong. Beli di toko.">＋</span>`; }).join('');
     let info = '';
@@ -480,6 +481,11 @@ export function initGame(ctx) {
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   function pickTile(e) {
     mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(mouse, camera);
+    { let best = null, bd = 28 * 28; const v = new THREE.Vector3();
+      for (const q of units) { if (q.dead || !q.g.visible || q.T.fort) continue; if (q.team !== 'blue' && !seen(q.c, q.r)) continue;
+        for (const hk of [0.25, 0.6, 0.95]) { v.copy(unitTop(q, 0)).lerp(q.g.position, 1 - hk).project(camera);
+          const sx = (v.x + 1) / 2 * innerWidth, sy = (1 - v.y) / 2 * innerHeight, d = (sx - e.clientX) ** 2 + (sy - e.clientY) ** 2; if (d < bd) { bd = d; best = q; } } }
+      if (best) return [best.c, best.r]; }
     const objs = [terrain, ctx.water, ...units.filter((u) => !u.dead && u.g.visible).map((u) => u.vis)];
     const hit = ray.intersectObjects(objs, false)[0]; if (!hit) return null;
     const u = units.find((q) => q.vis === hit.object); if (u) return [u.c, u.r];
@@ -553,7 +559,7 @@ export function initGame(ctx) {
         const [ax, az] = W.tileCenter(...path[i - 1]), [bx, bz] = W.tileCenter(...path[i]);
         const p0 = new THREE.Vector3(ax, groundY(...path[i - 1]), az), p1 = new THREE.Vector3(bx, groundY(...path[i]), bz);
         if (u.vis && Math.abs(bx - ax) > 0.1) { u.flip = bx > ax ? 1 : -1; } face(u, bx, bz);
-        await tween(u.acts ? 0.42 : 0.34, (k) => { u.g.position.lerpVectors(p0, p1, k); if (!u.acts) u.g.position.y += Math.sin(k * Math.PI) * 0.22; });
+        await tween(u.acts ? 0.55 : 0.34, (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += u.acts ? Math.abs(Math.sin(k * Math.PI * 2)) * 0.07 : Math.sin(k * Math.PI) * 0.22; });
       }
     }
     } finally { play(u, 'Idle'); }

@@ -46,7 +46,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 3000);
 const controls = new OrbitControls(camera, renderer.domElement);
 const FREE_CAM = new URLSearchParams(location.search).has('freecam');
-const CAM_ZOOM = { jauh: 46, dekat: 30 }; let camZoom = 'jauh';
+const CAM_ZOOM = { jauh: 40, dekat: 27 }; let camZoom = 'jauh';
 window.PW_camDist = () => CAM_ZOOM[camZoom];
 // strategy-game controls: one finger / left mouse drags the map, two fingers pinch-zoom + twist, right mouse rotates
 controls.enableDamping = true; controls.dampingFactor = 0.14;
@@ -89,10 +89,10 @@ controls.addEventListener('change', () => {
   const ny = lim(t.y, 0, 9); // target may rise to unit height (close-up battles), never below the sea
   if (nx !== t.x || nz !== t.z || ny !== t.y) { const d = new THREE.Vector3(nx - t.x, ny - t.y, nz - t.z); t.add(d); camera.position.add(d); }
 });
-const HOME = (() => { const [c, r] = W.FORTS.blue; const [x, z] = W.tileCenter(c + 2, r - 2); return new THREE.Vector3(x, 0, z); })(); // start framed on the player's keraton
+const HOME = (() => { const [c, r] = W.FORTS.blue; const [x, z] = W.tileCenter(c + 1, r - 1); return new THREE.Vector3(x, 0, z); })(); // start framed on the player's keraton
 function homeView() {
   const portrait = innerHeight > innerWidth;
-  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = portrait ? 0.72 : 0.8, az = portrait ? 1.5 : 0; // steep 3/4 top-down view, roads read straight up the screen
+  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = portrait ? 0.55 : 0.6, az = portrait ? 1.5 : 0; // steep 3/4 top-down view, roads read straight up the screen
   const pos = new THREE.Vector3(Math.sin(az) * Math.sin(pol) * dist, Math.cos(pol) * dist, Math.cos(az) * Math.sin(pol) * dist).add(HOME);
   return { pos, target: HOME.clone() };
 }
