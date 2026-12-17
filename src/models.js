@@ -8,7 +8,7 @@ const FILE = { gatotkaca: 'gatotkaca', bima: 'bima', anoman: 'anoman', arjuna: '
   kebo: 'kebo', elang: 'elang', ketapel: 'ketapel', kapal: 'prau', preman: 'prajurit', jagabaya: 'prajurit' };
 const STY = typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('style') || 'rimba') : '';
 const TONE_PADANG = STY === 'padang' || STY === 'rimba', TONE_K = STY === 'rimba' ? [0.15, 0.08, 0.93] : [0.3, 0.15, 0.84];
-export const MODEL_H = { hero: 2.4, unit: 1.85, kebo: 2.2, elang: 1.2, ketapel: 1.7, kapal: 2.2, preman: 1.75, jagabaya: 1.9 };
+export const MODEL_H = { hero: 1.86, unit: 1.85, kebo: 2.2, elang: 1.2, ketapel: 1.7, kapal: 2.2, preman: 1.75, jagabaya: 1.9 };
 const off = new URLSearchParams(location.search).get('models') === '0';
 const loader = new GLTFLoader(), cache = {};
 export const hasModel = (type) => !off && !!FILE[type];
@@ -47,18 +47,18 @@ const FORM = {
   1: [[0, 0]],
   2: [[-0.42, 0.1], [0.42, -0.1]],
   3: [[0, 0.5], [-0.55, -0.35], [0.55, -0.35]],
-  4: [[-0.48, 0.45], [0.48, 0.45], [-0.48, -0.45], [0.48, -0.45]],
+  4: [[-0.59, 0.57], [0.59, 0.57], [-0.59, -0.57], [0.59, -0.57]],
   5: [[0, 0.62], [-0.62, 0.15], [0.62, 0.15], [-0.36, -0.55], [0.36, -0.55]],
 };
 class SquadAction {
   constructor(list) { this.list = list; }
   reset() { for (const a of this.list) a.reset(); return this; }
   setLoop(m, r) { for (const a of this.list) a.setLoop(m, r); return this; }
-  play() { this.list.forEach((a, i) => { a.play(); if (i) a.time = Math.random() * 0.25; }); return this; }
+  play() { this.list.forEach((a, i) => { a.play(); if (i && a.loop !== THREE.LoopOnce) a.time = i * 0.055; }); return this; }
   stop() { for (const a of this.list) a.stop(); return this; }
   crossFadeFrom(o, d, w) { this.list.forEach((a, i) => o.list[i] && a.crossFadeFrom(o.list[i], d, w)); return this; }
   getClip() { return this.list[0].getClip(); }
-  set timeScale(v) { for (const a of this.list) a.timeScale = v * (0.94 + Math.random() * 0.12); }
+  set timeScale(v) { for (const a of this.list) a.timeScale = v; }
   get timeScale() { return this.list[0].timeScale; }
   set clampWhenFinished(v) { for (const a of this.list) a.clampWhenFinished = v; }
   get clampWhenFinished() { return this.list[0].clampWhenFinished; }
