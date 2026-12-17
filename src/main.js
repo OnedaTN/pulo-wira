@@ -479,7 +479,7 @@ function spriteMats() {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade; varying vec3 vFW;\n' + GRID_GLSL)
       .replace('#include <map_fragment>', '#include <map_fragment>\n{ float mg = min(diffuseColor.r, diffuseColor.b) - diffuseColor.g; if (mg > 0.0) diffuseColor.rb -= mg * 0.9; }\ndiffuseColor.rgb *= vShade;\n' +
         // see-through: if the ground behind this pixel (along the view ray, at body heights) holds a unit, thin the card to a 25% screen-door
-        '{ vec3 dv = normalize(vFW - cameraPosition); float hit = 0.0; for (int k = 0; k < 3; k++) { float hy = 0.25 + float(k) * 0.85; if (vFW.y > hy + 0.15) { vec3 hp = vFW + dv * ((vFW.y - hy) / -dv.y); vec2 gq = (hp.xz - uGridOrigin) / uTile; vec2 gg = floor(gq) + 0.5; if (length(gq - gg) < 0.42 && gg.x > 0.0 && gg.y > 0.0 && gg.x < uDims.x && gg.y < uDims.y && texture2D(uTeamTex, gg / uDims).r > 0.0) hit = 1.0; } } if (hit > 0.5 && (mod(gl_FragCoord.x, 2.0) > 1.0 || mod(gl_FragCoord.y, 2.0) > 1.0)) discard; }')
+        '{ vec3 dv = normalize(vFW - cameraPosition); float hit = 0.0; for (int k = 0; k < 3; k++) { float hy = 0.25 + float(k) * 0.85; if (vFW.y > hy + 0.15) { vec3 hp = vFW + dv * ((vFW.y - hy) / -dv.y); vec2 gq = (hp.xz - uGridOrigin) / uTile; vec2 gg = floor(gq) + 0.5; if (length(gq - gg) < 0.54 && gg.x > 0.0 && gg.y > 0.0 && gg.x < uDims.x && gg.y < uDims.y && texture2D(uTeamTex, gg / uDims).r > 0.0) hit = 1.0; } } if (hit > 0.5) discard; }')
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
   };
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 1, 32, 32, 31);
@@ -488,6 +488,12 @@ function spriteMats() {
 }
 // list items: { x, y, z, s }; names: atlas pictures to pick from; H: card height (world units) at the list's mean scale; shadow: footprint width factor
 function sprites(list, names, H, shadow = 0.5) {
+  // Keep each starting plaza and the approach toward mid-map readable.
+  if (RIMBA && H >= 2) list = list.filter(it => !Object.values(W.FORTS).some(([c,r]) => {
+    const [x,z] = W.tileCenter(c,r);
+    const forward = (it.x-x) * Math.sign(W.MID-c) / W.TILE;
+    return forward > -0.85 && forward < 3.6 && Math.abs(it.z-z) < W.TILE * 2.05;
+  }));
   if (!list.length) return;
   spriteMats();
   const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
