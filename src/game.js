@@ -556,12 +556,13 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ movement
   async function walk(u, c, r) {
+    const pace = state === 'ai' ? 0.45 : 1;
     const from = u.g.position.clone(), to = tilePos(c, r); const oc = u.c, or = u.r; u.c = c; u.r = r;
     const d = from.distanceTo(to);
     play(u, isFly(u) ? 'Run' : 'Walk'); try {
     if (isFly(u)) {
       face(u, to.x, to.z);
-      await tween(Math.min(1.8, 0.6 + d * 0.06), (k) => { const e = ease(k); u.g.position.lerpVectors(from, to, e); u.g.position.y += Math.sin(e * Math.PI) * 1.4; });
+      await tween(pace * Math.min(1.8, 0.6 + d * 0.06), (k) => { const e = ease(k); u.g.position.lerpVectors(from, to, e); u.g.position.y += Math.sin(e * Math.PI) * 1.4; });
     } else {
       // step tile by tile along the BFS path, with a small hop per step
       const path = pathTo({ ...u, c: oc, r: or }, c, r);
@@ -569,7 +570,7 @@ export function initGame(ctx) {
         const [ax, az] = W.tileCenter(...path[i - 1]), [bx, bz] = W.tileCenter(...path[i]);
         const p0 = new THREE.Vector3(ax, groundY(...path[i - 1]), az), p1 = new THREE.Vector3(bx, groundY(...path[i]), bz);
         if (u.vis && Math.abs(bx - ax) > 0.1) { u.flip = bx > ax ? 1 : -1; } face(u, bx, bz);
-        await tween(u.acts ? 0.55 : 0.34, (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += u.acts ? Math.abs(Math.sin(k * Math.PI * 2)) * 0.07 : Math.sin(k * Math.PI) * 0.22; });
+        await tween(pace * (u.acts ? 0.55 : 0.34), (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += u.acts ? Math.abs(Math.sin(k * Math.PI * 2)) * 0.07 : Math.sin(k * Math.PI) * 0.22; });
       }
     }
     } finally { play(u, 'Idle'); }
@@ -926,7 +927,7 @@ export function initGame(ctx) {
     const playerView = { pos: camera.position.clone(), target: controls.target.clone() };
     for (const t of ['red', 'green', 'purple']) { if (state === 'over') return; if (alive(t) && !kingdom[t].out) await aiTurn(t); }
     if (state === 'over') return;
-    await flyTo(playerView, 0.9);
+    if (camera.position.distanceTo(playerView.pos) > 0.001 || controls.target.distanceTo(playerView.target) > 0.001) await flyTo(playerView, 0.32);
     turn++;
     if (turn === LORD_TURN) spawnLords();
     if (!finalOn && gameStart && performance.now() - gameStart >= FINAL_AT) await startFinal();
@@ -948,7 +949,8 @@ export function initGame(ctx) {
       if (u.T.lord && u.lordTarget && alive(u.lordTarget)) u.asked = false;
       if (!u.T.lord && !u.T.scout && !u.T.sky) { const v = tiles.concat([[u.c, u.r]]).map(([c, r]) => villageAt(c, r)).find((v) => v && v.owner !== team && !(v.pending && v.pending.team === team) && (!unitAt(v.c, v.r) || unitAt(v.c, v.r) === u));
         if (v) { plans.push({ u, c: v.c, r: v.r, est: 30 }); continue; } }
-      for (const [c, r] of spots) for (const e of units.filter(isFoe)) {
+      const foes = units.filter(isFoe);
+      for (const [c, r] of spots) for (const e of foes) {
         if (!canHit(u, e, c, r)) continue;
         if (u.T.lord && (dist(u, e) > LORD_SIGHT || e.team === 'neutral')) continue;
         const sk = [1, 0].map((i) => skillReady(u, i) ? u.T.skills[i] : null).find(Boolean) || null;
@@ -977,7 +979,7 @@ export function initGame(ctx) {
     const vis = (...cr) => { for (let i = 0; i < cr.length; i += 2) if (seen(cr[i], cr[i + 1])) return true; return false; };
     const movers = plans.filter((p) => !p.e && (p.c !== p.u.c || p.r !== p.u.r));
     const seenMovers = movers.filter((p) => vis(p.u.c, p.u.r, p.c, p.r));
-    if (seenMovers.length) await viewOn(seenMovers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.9);
+    if (seenMovers.length) await viewOn(seenMovers.flatMap((p) => [[p.u.c, p.u.r], [p.c, p.r]]), 0.3);
     const claimed = new Set();
     await Promise.all(plans.filter((p) => !p.e).map((p) => {
       const k = p.c + ',' + p.r; if (claimed.has(k) || unitAt(p.c, p.r) && unitAt(p.c, p.r) !== p.u) return null; claimed.add(k);
@@ -986,14 +988,13 @@ export function initGame(ctx) {
     for (const p of plans.filter((q) => q.e)) {
       if (state === 'over' || p.u.dead || p.e.dead) continue;
       const shown = vis(p.u.c, p.u.r, p.c, p.r, p.e.c, p.e.r) || p.e.team === 'blue';
-      if (shown) await viewOn([[p.u.c, p.u.r], [p.c, p.r], [p.e.c, p.e.r]], 0.7);
+      if (shown) await viewOn([[p.u.c, p.u.r], [p.c, p.r], [p.e.c, p.e.r]], 0.22);
       if ((p.c !== p.u.c || p.r !== p.u.r) && !unitAt(p.c, p.r)) { if (shown) await walk(p.u, p.c, p.r); else placeAt(p.u, p.c, p.r); }
       if (!canHit(p.u, p.e)) continue;
       const keep = animMode; if (!shown) animMode = 'off';
       try { await attack(p.u, p.e, p.sk, true); } finally { animMode = keep; }
       if (checkEnd()) return;
     }
-    if (seenMovers.length) await new Promise((r) => setTimeout(r, 300));
     if (lordsOnly || !k) return;
     for (const u of units) if (!u.dead && u.team === team && !u.T.guard && !u.T.lord && villageAt(u.c, u.r) && canAct(u)) captureHere(u);
     if (k.gold >= 160) { const h = heroOf(team); if (h) { const opt = (h.hp < h.maxHp * 0.5 ? ['jamu'] : []).concat(['keris', 'tameng', 'terompah', 'mustika'].filter((i) => !h.items.includes(i))); for (const i of opt) if (buyItem(team, i)) break; } }
@@ -1066,7 +1067,7 @@ export function initGame(ctx) {
       const fly = isFly(u) && !u.T.hero ? 0.6 + Math.sin(t * 2 + u.bob) * 0.12 : u.T.water || u.T.boat ? Math.sin(t * 1.6 + u.bob) * 0.06 : 0;
       if (!u.T.model) { u.vis.position.y = fly + (battleOn ? u.vis.position.y * 0 : 0); camDir.subVectors(camera.position, u.g.position); u.vis.rotation.y = Math.atan2(camDir.x, camDir.z); }
       else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
-      if (u.mixer) { u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }
+      if (u.mixer && u.g.visible) { u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }
       if (u.aura) { u.aura.rotation.y += dt * 0.8; u.aura.material.opacity = 0.55 + Math.sin(t * 3 + u.bob) * 0.25; if (Math.random() < dt * 2.5 && u.g.visible) sparks(u.g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.3, (Math.random() - 0.5) * 1.2)), [u.aura.material.color.getHex()], 1, 0.35, 0.3, 0.45); }
       u.hpBar.visible = true; u.hpBar.position.y = u.h + 0.4 + fly;
     }
