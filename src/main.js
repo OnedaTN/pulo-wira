@@ -94,7 +94,7 @@ controls.addEventListener('change', () => {
 const HOME = (() => { const [c, r] = W.FORTS.blue; const [x, z] = W.tileCenter(c + 1, r - 1); return new THREE.Vector3(x, 0, z); })(); // start framed on the player's keraton
 function homeView() {
   const portrait = innerHeight > innerWidth;
-  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = portrait ? 0.55 : 0.6, az = portrait ? 1.5 : 0; // steep 3/4 top-down view, roads read straight up the screen
+  const dist = (portrait ? 1.5 : 1) * CAM_ZOOM[camZoom], pol = THREE.MathUtils.degToRad(35), az = 0; // steep 3/4 top-down view, roads read straight up the screen
   const pos = new THREE.Vector3(Math.sin(az) * Math.sin(pol) * dist, Math.cos(pol) * dist, Math.cos(az) * Math.sin(pol) * dist).add(HOME);
   return { pos, target: HOME.clone() };
 }
@@ -658,9 +658,9 @@ for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) if (W.tileAt(c
   }
 }
 for (const it of [...houses[0], ...houses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
-if (RIMBA) sprites([...houses[0], ...houses[1]], ['06-rumah-panggung-v1', '06-rumah-panggung-v2'], 3.0, 0.75); else { instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]); }
+if (RIMBA) sprites([...houses[0], ...houses[1]], ['06-rumah-panggung-v1', '06-rumah-panggung-v2'], 3.9, 0.75); else { instanced(P.houseGeo(0x5A4630, 0x9A6238), houses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), houses[1]); }
 instanced(P.fenceGeo(2.4), fences); instanced(P.lampGeo(), lamps); instanced(P.potGeo(), pots);
-if (RIMBA) sprites(lumbungs, ['12-lumbung'], 2.5, 0.6); else instanced(P.lumbungGeo(), lumbungs); instanced(P.sumurGeo(), sumurs);
+if (RIMBA) sprites(lumbungs, ['12-lumbung'], 3.0, 0.6); else instanced(P.lumbungGeo(), lumbungs); instanced(P.sumurGeo(), sumurs);
 if (RIMBA) sprites([...palms[0], ...palms[1]], ['01-kelapa-v1', '01-kelapa-v2', '01-kelapa-v3'], 4.4, 0.35); else { instanced(P.palmGeo(0), palms[0], propMatDS, true); instanced(P.palmGeo(1), palms[1], propMatDS, true); }
 
 if (RIMBA) { // ---- rimba extras: Bali shrines by the villages, stone candi in the jungle, mountains on the horizon, chimney smoke
@@ -804,7 +804,7 @@ for (const team of W.TEAMS) {
   }
 }
 for (const it of [...fortHouses[0], ...fortHouses[1]]) { it.s *= 1.2; if (it.sv) it.sv = it.sv.map((v) => v * 1.2); }
-if (RIMBA) { sprites([...fortHouses[0], ...fortHouses[1]], ['06-rumah-panggung-v1', '06-rumah-panggung-v2'], 2.8, 0.75); sprites(fortLumbung, ['12-lumbung'], 2.4, 0.6); } else { instanced(P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung); }
+if (RIMBA) { sprites([...fortHouses[0], ...fortHouses[1]], ['06-rumah-panggung-v1', '06-rumah-panggung-v2'], 3.45, 0.75); sprites(fortLumbung, ['12-lumbung'], 2.4, 0.6); } else { instanced(P.houseGeo(0x5A4630, 0x9A6238), fortHouses[0]); instanced(P.houseGeo(0xB5502F, 0xA86A3E), fortHouses[1]); instanced(P.lumbungGeo(), fortLumbung); }
 if (RIMBA) sprites(fortTrees, ['04-pisang-v1', '04-pisang-v2', '05-semak-pakis-v2'], 1.9, 0.45); else instanced(P.pineGeo([0x467F45, 0x4F8A4A, 0x58944F]), fortTrees, propMat, true);
 // dusk for the final round: lower, redder sun and a violet sky, blended from the current light
 const duskFrom = {}, DUSK = { elev: 8, sun: new THREE.Color(0xff7a3c), sunI: 3.1, hemi: new THREE.Color(0xc7a6d8), hemiI: 0.5, fog: new THREE.Color(0xd98a78), sky: new THREE.Color(0xe39a86), exp: 0.9, turb: 9, ray: 3.2 };
@@ -899,7 +899,7 @@ addEventListener('resize', () => {
 
 // ---------------------------------------------------------------- UI basics
 const $ = (id) => document.getElementById(id);
-$('btn-menu').innerHTML = ic('hamburger-menu'); $('btn-zoom').innerHTML = ic('magnifying-glass'); $('btn-end').innerHTML = ic('hourglass') + '<span style="font:900 13px system-ui;margin-left:4px">▶</span>';
+$('btn-menu').innerHTML = ic('hamburger-menu'); $('btn-zoom').innerHTML = ic('magnifying-glass'); $('btn-end').innerHTML = ic('hourglass') + '<span style="font:900 13px system-ui;margin-left:4px">Akhiri Giliran</span>';
 $('btn-menu').onclick = (e) => { e.stopPropagation(); $('menu').classList.toggle('on'); };
 $('menu').appendChild($('btn-anim'));
 $('btn-grid').onclick = (e) => { gridU.uGridOn.value = gridU.uGridOn.value ? 0 : 1; e.currentTarget.classList.toggle('off', !gridU.uGridOn.value); };
