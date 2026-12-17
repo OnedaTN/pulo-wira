@@ -25,7 +25,7 @@ export function initGame(ctx) {
 
   // ------------------------------------------------------------ unit visuals
   const units = [];
-  const HEIGHT = { hero: 2.75, unit: 2.0, kebo: 2.15, ketapel: 1.9, kapal: 2.5 }; // ~half a tree, a third of a house
+  const HEIGHT = { hero: 2.2, unit: 2.0, kebo: 2.15, ketapel: 1.9, kapal: 2.5 }; // ~half a tree, a third of a house
   const blobTex = ctx.smokeTex;
   const ringGeo = {
     blue: new THREE.TorusGeometry(0.95, 0.07, 4, 32).rotateX(Math.PI / 2),
@@ -75,14 +75,15 @@ export function initGame(ctx) {
     u.hpTex = new THREE.CanvasTexture(u.hpCv); u.hpTex.colorSpace = THREE.SRGBColorSpace;
     u.hpBar = new THREE.Sprite(new THREE.SpriteMaterial({ map: u.hpTex, depthTest: false, transparent: true }));
     u.hpBar.scale.set(T.fort ? 2.6 : 1.25, T.fort ? 0.5 : 0.31, 1); u.hpBar.renderOrder = 10; u.hpBar.position.y = u.h + 0.4; g.add(u.hpBar); hpCanvas(u);
+    if (type === 'prajurit') { u.xp = 0; u.level = 1; }
     placeAt(u, c, r); units.push(u);
     if (!T.model && M.hasModel(type)) M.loadModel(type).then((base) => {
       if (u.dead) return;
       const hex = team === 'neutral' ? 0x4A4A4A : { blue: 0x2F7DF0, red: 0xE04B3F, green: 0x2FA84F, purple: 0x8E4FD0 }[team];
       const n = T.hero ? 1 : SQUAD[type] || 1;
       const m = M.squad(base, hex, (T.hero ? M.MODEL_H.hero : M.MODEL_H[type] || M.MODEL_H.unit) * (n > 1 ? 0.84 : 1), n);
-      u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; u.members = m.members || null; u.squadN = n; showMembers(u); g.add(u.mdl); u.vis.material.visible = false;
-      u.mixer.addEventListener('finished', (e) => { if (e.action !== u.acts.Death && !u.dead) play(u, 'Idle'); });
+      if (T.hero) u.h = M.MODEL_H.hero; u.mdl = m.root; u.mixer = m.mixer; u.acts = m.acts; u.members = m.members || null; u.squadN = n; applyRank(u); showMembers(u); g.add(u.mdl); u.vis.material.visible = false;
+      u.mixer.addEventListener('finished', (e) => { if (e.action === u.cur && e.action !== u.acts.Death && !u.dead) play(u, 'Idle'); });
       const [fc, fr] = W.FORTS[team] || [W.MID, W.FOLD_R]; const [cx, cz] = W.tileCenter(W.MID, W.FOLD_R), [px, pz] = W.tileCenter(c, r);
       u.mdl.rotation.y = Math.atan2(cx - px, cz - pz); play(u, 'Idle'); if (u.items && u.items.length) dress(u, u.items);
       u.mixer.update(Math.random() * 2);
@@ -97,9 +98,9 @@ export function initGame(ctx) {
     if (!u.acts) return 0; const a = u.acts[name] || (name === 'Run' ? u.acts.Walk : name === 'Hit' ? u.acts.Block : null); if (!a) return 0;
     if (u.cur === a && !once) return a.getClip().duration;
     a.reset(); a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once; a.timeScale = once && animMode === 'fast' ? 1.6 : name === 'Walk' && a.getClip().duration > 2 ? 2.0 : name === 'Walk' ? 1.3 : 1;
-    if (u.cur && u.cur !== a) a.crossFadeFrom(u.cur, 0.15, false); a.play(); u.cur = a; return a.getClip().duration;
+    if (u.cur && u.cur !== a) a.crossFadeFrom(u.cur, once ? 0.07 : 0.13, false); a.play(); u.cur = a; return a.getClip().duration;
   }
-  function face(u, x, z) { if (u.mdl) u.mdl.rotation.y = Math.atan2(x - u.g.position.x, z - u.g.position.z); }
+  function face(u, x, z) { if (u.mdl) u.heading = Math.atan2(x - u.g.position.x, z - u.g.position.z); }
   function groundY(c, r) { const [x, z] = W.tileCenter(c, r); const t = W.tileAt(c, r); const h = W.heightAt(x, z); return t === 'W' ? 0.05 : t === 'B' ? Math.max(h, 1.0) + 0.3 : h; }
   function tilePos(c, r) { const [x, z] = W.tileCenter(c, r); return new THREE.Vector3(x, groundY(c, r), z); }
   function placeAt(u, c, r) { u.c = c; u.r = r; u.g.position.copy(tilePos(c, r)); }
@@ -323,9 +324,10 @@ export function initGame(ctx) {
     const tm = (t) => `<span class="tm ${t === who ? 'now' : ''} ${kingdom[t].out ? 'out' : ''}" style="color:${TEAM_CSS[t]}" data-tip="${TEAM_SHORT[t]}: ${ownedBy(t)} desa dikuasai">${ctx.flagURL ? `<img src="${ctx.flagURL[t]}" alt="">` : ''}${ownedBy(t)}</span>`;
     $('scores').innerHTML = tm('blue') + tm('green') + `<span class="clk ${finalOn ? 'final' : ''}" data-tip="${finalOn ? 'Babak final: keraton runtuh, hero terakhir yang hidup menang' : 'Sisa waktu sampai babak final. Saat habis, semua keraton runtuh dan hero terakhir yang hidup menang.'}">${finalOn ? '🌅' : ''}${clockText()}</span>` + tm('red') + tm('purple');
     const tr = $('turnrow'), end = $('btn-end');
-    if (!tr.querySelector('.who')) { tr.innerHTML = '<span class="who"></span>'; tr.appendChild(end); }
+    if (!tr.querySelector('.who')) { tr.innerHTML = '<span class="who"></span>'; $('hud').appendChild(end); }
     const w = tr.querySelector('.who'); w.style.setProperty('--tc', TEAM_CSS[who]); w.innerHTML = `${ic('hourglass')} ${turn}`; w.dataset.tip = `Giliran ke-${turn}: ${TEAM_SHORT[who] || 'Biru'}`;
     end.style.display = state === 'player' ? '' : 'none';
+    end.dataset.cp = k.cp + '/' + CP_MAX;
     end.classList.toggle('pulse', state === 'player' && k.cp <= 0);
     drawRoster(); unitCard(typeof sel === 'undefined' ? null : sel || null);
     $('mystats').innerHTML = st(ic('castle'), stars(k.lv), 'Keraton ' + FORT_LV[k.lv].n + '. Naikkan level lewat keraton: HP bertambah, bangunan makin megah.') + st(ic('lightning-helix', 'y'), `${k.cp}/${CP_MAX}`, 'Aksi tersisa giliran ini. Tiap unit yang bergerak, menyerang, atau merebut memakai 1.') + st(ic('two-coins', 'g'), k.gold, `Emas. Pemasukan tiap giliran: ${FORT_TAX} dari keraton + ${TAX} per desa.`) + st(ic('village'), ownedBy('blue'), 'Desa yang kamu kuasai');
@@ -348,15 +350,19 @@ export function initGame(ctx) {
     const fog = window.PW_fog;
     for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
       const i = r * W.COLS + c, ex = !fogOn || !fog || fog.explored[i] || fog.sight[i];
-      mmx.fillStyle = MM_COL[W.tileAt(c, r)] || '#7fae5a'; mmx.globalAlpha = ex ? 1 : 0.18; mmx.fillRect(c * sx, r * sy, sx + 0.5, sy + 0.5);
-      if (ex && fogOn && fog && !fog.sight[i]) { mmx.fillStyle = '#0c1220'; mmx.globalAlpha = 0.35; mmx.fillRect(c * sx, r * sy, sx + 0.5, sy + 0.5); }
+      mmx.fillStyle = MM_COL[W.tileAt(c, r)] || '#7fae5a'; mmx.globalAlpha = 1; mmx.fillRect(c * sx, r * sy, sx + 0.5, sy + 0.5);
+      if (!ex) {
+        mmx.fillStyle = '#dae5eb';
+        mmx.globalAlpha = 0.41 + 0.12 * Math.sin(c * .76 + Math.sin(r)) + 0.09 * Math.cos(r * .87 - c * .45);
+        mmx.fillRect(c*sx, r*sy, sx, sy);
+      } else if (fogOn && fog && !fog.sight[i]) { mmx.fillStyle = '#0c1220'; mmx.globalAlpha = 0.35; mmx.fillRect(c * sx, r * sy, sx + 0.5, sy + 0.5); }
     }
     mmx.globalAlpha = 1;
     for (const v of villages) { mmx.fillStyle = v.owner ? TEAM_CSS[v.owner] : '#f3e3c0'; mmx.strokeStyle = '#2a1a08'; mmx.lineWidth = 1; mmx.fillRect(v.c * sx - 2.5, v.r * sy - 2.5, 5, 5); mmx.strokeRect(v.c * sx - 2.5, v.r * sy - 2.5, 5, 5); }
     for (const t of W.TEAMS) { if (kingdom[t].out) continue; const [c, r] = W.FORTS[t]; mmx.fillStyle = TEAM_CSS[t]; mmx.strokeStyle = '#FFE7A0'; mmx.lineWidth = 1.5; mmx.fillRect(c * sx - 4.5, r * sy - 4.5, 9, 9); mmx.strokeRect(c * sx - 4.5, r * sy - 4.5, 9, 9); }
     for (const u of units) {
       if (u.dead || u.T.fort) continue;
-      if (u.team !== 'blue' && !(u.g && u.g.visible)) continue;
+      if (u.team !== 'blue' && (!seen(u.c,u.r) || (u.T.scout && !radarSeen(u)))) continue;
       const x = (u.c + 0.5) * sx, y = (u.r + 0.5) * sy;
       mmx.beginPath(); mmx.arc(x, y, u.T.lord ? 4 : u.T.hero ? 3.4 : 2.4, 0, 7);
       mmx.fillStyle = u.team === 'neutral' ? (u.T.lord ? '#ffd34d' : '#ddd') : TEAM_CSS[u.team] || '#ddd'; mmx.fill();
@@ -395,7 +401,7 @@ export function initGame(ctx) {
     if (!su) { si.innerHTML = ''; } else {
       const T = su.T, im = T.sprite && SPR[T.sprite] ? `<img src="${SPR[T.sprite].src}" alt="">` : '';
       const mn = hasMana(su), [r0, r1] = rangeOf(su);
-      si.innerHTML = `<div class="pt" style="--tc:${TEAM_CSS[su.team] || '#E9C46A'}">${im}</div><div class="nf"><b>${T.name}</b><div class="hb"><i style="width:${Math.max(0, su.hp / su.maxHp * 100).toFixed(0)}%"></i><span>${su.hp}/${su.maxHp}</span></div>${mn ? `<div class="mb"><i style="width:${Math.min(100, (su.mana || 0) / MANA_MAX * 100).toFixed(0)}%"></i><span>${su.mana || 0}/${MANA_MAX}</span></div>` : ''}<div class="st">⚔️${T.atk} 🛡️${T.def} 👣${T.move} 🎯${r0 === r1 ? r0 : r0 + '–' + r1}</div></div>`;
+      si.innerHTML = `<div class="pt" style="--tc:${TEAM_CSS[su.team] || '#E9C46A'}">${im}</div><div class="nf"><b>${su.level ? `Prajurit · Lv.${su.level}` : T.name}</b><div class="hb"><i style="width:${Math.max(0, su.hp / su.maxHp * 100).toFixed(0)}%"></i><span>${su.hp}/${su.maxHp}</span></div>${mn ? `<div class="mb"><i style="width:${Math.min(100, (su.mana || 0) / MANA_MAX * 100).toFixed(0)}%"></i><span>${su.mana || 0}/${MANA_MAX}</span></div>` : ''}${su.level ? '<div class="xp">' + (su.level === 4 ? 'EXP MAKS' : 'EXP ' + su.xp % 100 + '/100') + '</div>' : ''}<div class="st">⚔️${T.atk} 🛡️${T.def} 👣${T.move} 🎯${r0 === r1 ? r0 : r0 + '–' + r1}</div></div>`;
     }
   }
   const SK_ICON = { fire: '🔥', bolt: '⚡', wind: '🌀', water: '💧', none: '✴️' };
@@ -446,7 +452,7 @@ export function initGame(ctx) {
     const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
     const dist = Math.min(camera.position.distanceTo(controls.target), 60);
     const fwd = dir.clone().setY(0).normalize().negate();
-    to.addScaledVector(fwd, -dist * 0.12);
+    to.addScaledVector(fwd, -dist * 0.026);
     const pos = to.clone().addScaledVector(dir, dist);
     if (to.distanceTo(controls.target) < 0.5 && pos.distanceTo(camera.position) < 0.5) return;
     flyTo({ pos, target: to }, 0.5);
@@ -559,7 +565,9 @@ export function initGame(ctx) {
     const pace = state === 'ai' ? 0.45 : 1;
     const from = u.g.position.clone(), to = tilePos(c, r); const oc = u.c, or = u.r; u.c = c; u.r = r;
     const d = from.distanceTo(to);
-    play(u, isFly(u) ? 'Run' : 'Walk'); try {
+    const stride = play(u, isFly(u) ? 'Run' : 'Walk');
+    if (stride && !isFly(u)) u.cur.timeScale = Math.min(2.8, stride / (Math.max(1, Math.round(stride / 0.9)) * 0.55 * pace));
+    try {
     if (isFly(u)) {
       face(u, to.x, to.z);
       await tween(pace * Math.min(1.8, 0.6 + d * 0.06), (k) => { const e = ease(k); u.g.position.lerpVectors(from, to, e); u.g.position.y += Math.sin(e * Math.PI) * 1.4; });
@@ -570,7 +578,7 @@ export function initGame(ctx) {
         const [ax, az] = W.tileCenter(...path[i - 1]), [bx, bz] = W.tileCenter(...path[i]);
         const p0 = new THREE.Vector3(ax, groundY(...path[i - 1]), az), p1 = new THREE.Vector3(bx, groundY(...path[i]), bz);
         if (u.vis && Math.abs(bx - ax) > 0.1) { u.flip = bx > ax ? 1 : -1; } face(u, bx, bz);
-        await tween(pace * (u.acts ? 0.55 : 0.34), (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += u.acts ? Math.abs(Math.sin(k * Math.PI * 2)) * 0.07 : Math.sin(k * Math.PI) * 0.22; });
+        await tween(pace * (u.acts ? 0.55 : 0.34), (k) => { u.g.position.lerpVectors(p0, p1, k); u.g.position.y += u.acts ? 0 : Math.sin(k * Math.PI) * 0.22; });
       }
     }
     } finally { play(u, 'Idle'); }
@@ -691,14 +699,16 @@ export function initGame(ctx) {
       if (tdv > 0) { shieldFX(def, 0.5 * speed); floatText(unitTop(def, 1.05), `+${Math.round(tdv * 100)}% ${TERRAIN[td].name}`, 'def', 1.0); }
       floatText(unitTop(def, 0.8), (res.crit ? 'KRITIS ' : '') + '-' + res.dmg, res.crit ? 'dmg crit' : 'dmg');
       if (res.crit) shakeAmt = 0.9;
-      def.vis.material.color.setScalar(def.T.model ? 2.2 : 3.2); if (def.hp - res.dmg > 0) play(def, 'Hit', true);
+      def.vis.material.color.setScalar(def.T.model ? 2.2 : 3.2); if (def.hp - res.dmg > 0) { const duration = play(def, 'Hit', true); if (duration) def.cur.timeScale = duration / (0.52 * speed); }
       const p = tween(0.32 * speed, (k) => { const e = Math.sin(k * Math.PI); def.g.position.lerpVectors(d0, back, e); def.vis.rotation.z = -e * 0.12 * (def.flip || 1); if (k >= 1) def.vis.material.color.setScalar(def.T.model ? 1 : 1.12); });
       const hpFrom = def.hp; def.hp = Math.max(0, def.hp - res.dmg);
       await Promise.all([p, animHp(def, ids[1], hpFrom, def.hp)]);
       def.g.position.copy(d0); def.vis.rotation.z = 0; def.vis.material.color.setScalar(def.T.model ? 1 : 1.12);
     };
     face(att, d0.x, d0.z); face(def, a0.x, a0.z);
-    if (att.acts) { play(att, 'Attack', true); await wait(0.25 * speed); }
+    if (att.acts) { const duration = play(att, 'Attack', true);
+      if (duration) att.cur.timeScale = duration / ((anim === 'proj' ? 0.68 : 1.14) * speed);
+      await wait(0.25); }
     if (anim === 'shield') {
       await shieldFX(att, 0.6 * speed);
       const heal = Math.min(skill.heal || 0, att.maxHp - att.hp); if (heal) { floatText(unitTop(att, 0.9), '+' + heal, 'heal'); const f = att.hp; att.hp += heal; await animHp(att, ids[0], f, att.hp); }
@@ -761,7 +771,7 @@ export function initGame(ctx) {
     if (animMode === 'off') {
       def.hp = Math.max(0, def.hp - res.dmg); def.hpShown = def.hp; hpCanvas(def); floatText(unitTop(def, 0.9), '-' + res.dmg, 'dmg');
       let cRes = null; const reason = counterReason(def, att, skill);
-      if (reason === 'fort') for (const g of guardUnits(def).filter((g) => canHit(g, att))) { if (att.hp <= 0) break; const r2 = calc(g, att, null); att.hp = Math.max(0, att.hp - r2.dmg); att.hpShown = att.hp; hpCanvas(att); floatText(unitTop(att, 0.9), '-' + r2.dmg, 'dmg'); }
+      if (reason === 'fort') for (const g of guardUnits(def).filter((g) => canHit(g, att))) { if (att.hp <= 0) break; att.lastGuard = g; const r2 = calc(g, att, null); att.hp = Math.max(0, att.hp - r2.dmg); att.hpShown = att.hp; hpCanvas(att); floatText(unitTop(att, 0.9), '-' + r2.dmg, 'dmg'); }
       if (reason === '') { cRes = calc(def, att, null); att.hp = Math.max(0, att.hp - cRes.dmg); att.hpShown = att.hp; hpCanvas(att); floatText(unitTop(att, 0.9), '-' + cRes.dmg, 'dmg'); }
       if (skill?.recoil) att.hp = Math.max(1, att.hp - skill.recoil);
       await postBattle(att, def, skill); return;
@@ -776,17 +786,17 @@ export function initGame(ctx) {
     const span = Math.max(7, a0.distanceTo(d0) * 1.2 + 5) + (att.T.model || def.T.model ? 3 : 0);
     att.g.visible = true; def.g.visible = true;
     const hidden = []; // battle happens in place: the rest of the map stays visible
-    await flyTo({ pos: mid.clone().add(side.multiplyScalar(span * 1.1)).add(new THREE.Vector3(0, span * 0.72, 0)), target: mid.clone().add(new THREE.Vector3(0, 1.7, 0)) }, 0.6 * speed);
+    await flyTo({ pos: mid.clone().add(new THREE.Vector3(0, 1.7 + span * 1.22, span * 0.855)), target: mid.clone().add(new THREE.Vector3(0, 1.7, 0)) }, 0.6 * speed);
     // face each other on screen
     const sx = (u, other) => { const v = other.g.position.clone().project(camera).x - u.g.position.clone().project(camera).x; return v >= 0 ? 1 : -1; };
-    for (const [u, o] of [[att, def], [def, att]]) if (!u.T.model) { u.flip = sx(u, o); u.vis.scale.set(u.flip * u.baseScale, u.baseScale, 1); }
+    for (const [u, o] of [[att, def], [def, att]]) if (!u.T.model) { u.flip = sx(u, o); u.vis.scale.set(u.flip * u.baseScale, u.baseScale, 1); applyRank(u); }
     const grow = (u, f) => tween(0.3 * speed, (k) => u.g.scale.setScalar(1 + (f - 1) * ease(k)));
     // 0.6–1.2 names, HP, advantage
     hudSide('b-left', sx(att, def) > 0 ? att : def); hudSide('b-right', sx(att, def) > 0 ? def : att);
     const ids = sx(att, def) > 0 ? ['b-left', 'b-right'] : ['b-right', 'b-left'];
     if (res.adv) floatText(unitTop(att, 1.15), 'Unggul!', 'adv'); else if (res.bad) floatText(unitTop(att, 1.15), 'Ati-ati!', 'bad');
     if (att.T.hero) banner(att.T.name, 'hero');
-    await Promise.all([grow(att, att.T.model ? 1 : 1.35), grow(def, def.T.model ? 1 : 1.35)]);
+    await Promise.all([grow(att, att.T.model ? 1 : 1.06), grow(def, def.T.model ? 1 : 1.06)]);
     await wait(0.35);
     // 1.2–2.4 attack
     await strike(att, def, skill, res, ids);
@@ -794,13 +804,13 @@ export function initGame(ctx) {
     // 2.4–3.6 counter
     const reason = counterReason(def, att, skill);
     if (reason === '') { const cRes = calc(def, att, null); await strike(def, att, null, cRes, [ids[1], ids[0]]); }
-    else if (reason === 'fort') { for (const g of guardUnits(def).filter((g) => canHit(g, att))) { if (att.hp <= 0) break; await strike(g, att, null, calc(g, att, null), [ids[1], ids[0]]); } }
+    else if (reason === 'fort') { for (const g of guardUnits(def).filter((g) => canHit(g, att))) { if (att.hp <= 0) break; att.lastGuard = g; await strike(g, att, null, calc(g, att, null), [ids[1], ids[0]]); } }
     else if (reason) { $('b-reason').textContent = reason; $('b-reason').className = 'show'; await wait(0.7); $('b-reason').className = ''; }
     // 3.6–5.2 fall / pose
     const falls = [att, def].filter((u) => u.hp <= 0);
     const winners = [att, def].filter((u) => u.hp > 0);
     await Promise.all([
-      ...falls.map((u) => { burst(unitTop(u, 0.3), 'H', 18); vfx.smoke(u.g.position.clone().add(new THREE.Vector3(0, 0.3, 0))); sparks(u.g.position.clone().add(new THREE.Vector3(0, 0.4, 0)), [0x9A9A9A, 0xC8C8C8, 0x6E6E6E], 26, 0.5, 2.5, 1.6); floatText(unitTop(u, 1.0), 'Gugur', 'ko'); if (u.acts) { play(u, 'Death', true); return wait(1.1 * speed); } return tween(0.6 * speed, (k) => { u.vis.rotation.z = (u.flip || 1) * k * 1.45; u.g.position.y = groundY(u.c, u.r) - k * 0.15; }); }),
+      ...falls.map((u) => { burst(unitTop(u, 0.3), 'H', 18); vfx.smoke(u.g.position.clone().add(new THREE.Vector3(0, 0.3, 0))); sparks(u.g.position.clone().add(new THREE.Vector3(0, 0.4, 0)), [0x9A9A9A, 0xC8C8C8, 0x6E6E6E], 26, 0.5, 2.5, 1.6); floatText(unitTop(u, 1.0), 'Gugur', 'ko'); if (u.acts) { const duration = play(u, 'Death', true); if (duration) u.cur.timeScale = duration / (1.1 * speed); return wait(1.1); } return tween(0.6 * speed, (k) => { u.vis.rotation.z = (u.flip || 1) * k * 1.45; u.g.position.y = groundY(u.c, u.r) - k * 0.15; }); }),
       ...winners.map((u) => { if (u.acts) { if (u.acts.Victory && u === att) play(u, 'Victory', true); return wait(0.4 * speed); } const y0 = u.g.position.y; return tween(0.4 * speed, (k) => (u.g.position.y = y0 + Math.sin(k * Math.PI) * 0.4)); }),
     ]);
     await wait(0.3);
@@ -814,7 +824,28 @@ export function initGame(ctx) {
     await postBattle(att, def, skill);
   }
 
+  function applyRank(u) {
+    if (!u.level) return;
+    const factor = 1 + (u.level - 1) * 0.05;
+    if (u.members) for (const member of u.members) member.scale.setScalar(factor);
+    else if (u.vis) u.vis.scale.y = factor;
+    u.h = HEIGHT.unit * factor;
+  }
+  function awardVictory(winner, loser) {
+    if (!winner?.level || winner.dead || winner.hp <= 0 || loser.hp > 0 || loser.dead ||
+        winner.team === loser.team || loser.T.fort || winner.level >= 4) return;
+    const prior = winner.level;
+    winner.xp = Math.min(300, winner.xp + 50);
+    winner.level = 1 + Math.floor(winner.xp / 100);
+    applyRank(winner);
+    if (winner.team === 'blue' || seen(winner.c, winner.r)) {
+      floatText(unitTop(winner, 1.65), prior === winner.level ? '+50 EXP' : '+50 EXP · Lv.' + winner.level, 'heal', 1.5);
+    }
+  }
   async function postBattle(att, def, skill) {
+    awardVictory(att, def);
+    awardVictory(att.lastGuard || def, att);
+    delete att.lastGuard;
     for (const u of [att, def]) { u.hpShown = u.hp; hpCanvas(u); u.shield = u.shield && u === att; if (u.hp <= 0 && !u.dead) { const o = u === att ? def : att; if (u.T.lord && u.team === 'neutral' && !o.dead && !o.T.guard) tameLord(u, o.team); else kill(u); } }
     if (skill?.auraHeal && !att.dead) healAround(att, skill.auraHeal, 2);
     // push (dorong): move the defender one tile further if free
@@ -1067,7 +1098,12 @@ export function initGame(ctx) {
       const fly = isFly(u) && !u.T.hero ? 0.6 + Math.sin(t * 2 + u.bob) * 0.12 : u.T.water || u.T.boat ? Math.sin(t * 1.6 + u.bob) * 0.06 : 0;
       if (!u.T.model) { u.vis.position.y = fly + (battleOn ? u.vis.position.y * 0 : 0); camDir.subVectors(camera.position, u.g.position); u.vis.rotation.y = Math.atan2(camDir.x, camDir.z); }
       else { u.vis.position.y = fly + (u.type === 'monsterBanyu' ? -0.5 : 0); camDir.subVectors(camera.position, u.g.position); if (!battleOn) u.vis.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.sin(t * 0.5 + u.bob) * 0.3; }
-      if (u.mixer && u.g.visible) { u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }
+      if (u.mixer && u.g.visible) {
+        if (u.heading != null) {
+          const delta = u.heading - u.mdl.rotation.y;
+          u.mdl.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-23 * dt));
+        }
+        u.mixer.update(dt * slowmo); u.mdl.position.y = u.vis.position.y; }
       if (u.aura) { u.aura.rotation.y += dt * 0.8; u.aura.material.opacity = 0.55 + Math.sin(t * 3 + u.bob) * 0.25; if (Math.random() < dt * 2.5 && u.g.visible) sparks(u.g.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.3, (Math.random() - 0.5) * 1.2)), [u.aura.material.color.getHex()], 1, 0.35, 0.3, 0.45); }
       u.hpBar.visible = true; u.hpBar.position.y = u.h + 0.4 + fly;
     }
