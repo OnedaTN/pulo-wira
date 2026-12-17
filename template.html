@@ -226,6 +226,18 @@
   #minimap{border-radius:10px}
   #leftdock{bottom:max(10px,env(safe-area-inset-bottom))!important}
   @media (max-height:430px){#cbar{transform:translateX(-50%) scale(.86);transform-origin:50% 100%}#roster{top:calc(max(8px,env(safe-area-inset-top)) + 140px)!important;max-height:calc(100vh - 160px)}#roster button{width:34px!important;height:34px!important}#roster button img{height:32px!important}}
+  :root{--fr:#e7bc65;--frD:#906b31;--pnl:linear-gradient(165deg,#104840fa,#052724fa 55%,#061917fa)}
+ #hud #scores,#hud #cbar,#hud #roster,#hud #btn-end,#hud #mystats .st{background:var(--pnl)!important;color:#fff2c8}
+ #hud #btn-end{position:fixed!important;inset:auto max(9px,env(safe-area-inset-right)) max(9px,env(safe-area-inset-bottom)) auto!important;height:58px!important;border:2px solid var(--fr)!important;border-radius:13px!important;padding:4px 10px!important;pointer-events:auto;z-index:6}
+ #btn-end::after{content:'⚡ ' attr(data-cp);display:block;font:bold 14px system-ui;color:#ffe69f}
+ #hud #roster button,#hud #cbar .skb,#hud #cbar .skb::after,#hud #cbar .ib{border-radius:50%!important;border-color:var(--fr)!important}
+ #hud #roster{background:transparent!important;border:none!important;box-shadow:none!important;overflow-y:auto;bottom:12px!important;flex-wrap:nowrap}
+ #hud #roster button{flex-shrink:0;background:#0b302c!important;border:2px solid var(--fr)!important}
+ #hud #cbar{left:47%;transform-origin:50% 100%}
+ @media(max-width:1050px){#hud #cbar{left:46%;transform:translateX(-50%) scale(.79)}#hud #btn-end span{font-size:11px!important}}
+ @media(max-width:790px){#hud #cbar{transform:translateX(-50%) scale(.67)}#hud #btn-end span{display:none}#hud #btn-end{height:52px!important}}
+ #selinfo .xp{color:#ffde86;font:700 10px system-ui;letter-spacing:.4px}
+ #hud #roster button{min-width:0!important;padding:0!important} #hud #roster button img{height:32px;margin-top:0} #hud #roster{top:190px!important;bottom:80px!important} @media(max-height:430px){#hud #roster{top:163px!important;bottom:65px!important;gap:3px}#hud #roster button{height:32px!important;width:32px!important}} @media(min-width:791px) and (max-width:950px){#hud #cbar{left:45%;transform:translateX(-50%) scale(.74)}} @media(max-width:730px){#hud #cbar{left:50%;transform:translateX(-50%) scale(.60)}}
 </style>
 </head>
 <body>
