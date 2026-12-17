@@ -48,7 +48,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 3000);
 const controls = new OrbitControls(camera, renderer.domElement);
 const FREE_CAM = new URLSearchParams(location.search).has('freecam');
-const CAM_ZOOM = { jauh: 40, dekat: 27 }; let camZoom = 'jauh';
+const CAM_ZOOM = { jauh: 30, dekat: 22 }; let camZoom = 'jauh';
 window.PW_camDist = () => CAM_ZOOM[camZoom];
 // strategy-game controls: one finger / left mouse drags the map, two fingers pinch-zoom + twist, right mouse rotates
 controls.enableDamping = true; controls.dampingFactor = 0.14;
@@ -58,7 +58,7 @@ controls.minPolarAngle = 0.35; controls.maxPolarAngle = 1.1;
 controls.screenSpacePanning = false; controls.zoomToCursor = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: null, RIGHT: null };
 controls.enableRotate = false; // fixed angle: drag to pan, pinch / wheel to zoom, never rotate or tilt
-const ZMIN = 24, ZMAX = 64;
+const ZMIN = 22, ZMAX = 64;
 if (!FREE_CAM) {
   controls.enableZoom = false; // own wheel + pinch zoom with player limits; scripted battle close-ups may still go nearer
   renderer.domElement.addEventListener('wheel', (e) => { e.preventDefault(); const off = new THREE.Vector3().subVectors(camera.position, controls.target); off.setLength(THREE.MathUtils.clamp(off.length() * (e.deltaY > 0 ? 1.1 : 0.91), ZMIN, ZMAX)); camera.position.copy(controls.target).add(off); }, { passive: false });
@@ -285,7 +285,7 @@ const GRID_GLSL = `
     col = mix(col, mix(col, vec3(lum), 0.45) * 0.72, dim);
     ${RIMBA ? `float n2 = fnoise(wp.xz * 0.11 + vec2(-uTime * 0.04, uTime * 0.015)); // rolling white cloud banks, shaded in their folds
     vec3 cloud = mix(vec3(0.74, 0.77, 0.78), vec3(0.93, 0.94, 0.94), smoothstep(0.2, 0.85, n * 0.6 + n2 * 0.5));
-    float thick = smoothstep(0.0, 0.5, unexp) * 0.72;
+    float thick = smoothstep(0.0, 0.8, unexp) * (0.38 + 0.44 * n2);
     return mix(col, cloud, thick);` : `vec3 cloud = mix(vec3(0.50, 0.54, 0.60), vec3(0.68, 0.70, 0.75), n); // light morning mist, the land faintly shows through
     return mix(col, cloud * 0.8 + col * 0.22, unexp * 0.9);`}
   }
@@ -314,11 +314,15 @@ const GRID_GLSL = `
       if (dS > 0.5) sdf = min(sdf, max(abs(l.x) - wR, -l.y));
       vec2 q = abs(l) - 0.3; float plaza = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.06;
       if (rt.g > 0.1) sdf = min(sdf, plaza);
-      vec3 roadC = ${RIMBA ? 'vec3(0.6, 0.45, 0.28) * (0.85 + 0.3 * fnoise(g * 6.0))' : PADANG ? 'vec3(0.46, 0.26, 0.1) * (0.85 + 0.3 * fnoise(g * 6.0))' : 'rt.g > 0.7 ? vec3(0.80, 0.68, 0.45) : rt.g > 0.3 ? vec3(0.62, 0.60, 0.56) : vec3(0.78, 0.60, 0.36)'};
+      vec3 roadC = ${RIMBA ? 'vec3(0.37, 0.255, 0.15) * (0.85 + 0.3 * fnoise(g * 6.0))' : PADANG ? 'vec3(0.46, 0.26, 0.1) * (0.85 + 0.3 * fnoise(g * 6.0))' : 'rt.g > 0.7 ? vec3(0.80, 0.68, 0.45) : rt.g > 0.3 ? vec3(0.62, 0.60, 0.56) : vec3(0.78, 0.60, 0.36)'};
       float edge = 1.0 - smoothstep(-aa, aa, sdf);${PADANG ? `\n      edge = 1.0 - smoothstep(-0.07, 0.05, sdf + (fnoise(g * 7.0) - 0.5) * 0.09);` : ''}
       float border = (1.0 - smoothstep(-aa, aa, sdf - 0.035)) - edge;
       base = mix(base, base * 0.82, border * ${PADANG ? '0.0' : '0.6'});
       base = mix(base, roadC * (0.97 + 0.03 * sin(g.x * 9.0) * sin(g.y * 7.0)), edge);
+    }
+    if (onWater < 0.5) {
+      float fleck = fract(52.982 * fract(dot(floor(wp.xz * 23.0),vec2(0.06711,0.00584))));
+      base *= 0.85 + 0.2 * fleck + 0.12 * fnoise(wp.xz * 5.3);
     }
     float chk = mod(floor(g.x) + floor(g.y), 2.0);
     base *= mix(1.0, 0.975, chk * (1.0 - onWater));
@@ -326,14 +330,14 @@ const GRID_GLSL = `
     float tid = floor(tm.r * 255.0 / 40.0 + 0.5); // 1 blue, 2 red, 3 green, 4 purple, 5 neutral
     vec3 tcol = tid < 1.5 ? vec3(0.18, 0.49, 0.94) : tid < 2.5 ? vec3(0.88, 0.29, 0.25) : tid < 3.5 ? vec3(0.20, 0.70, 0.32) : tid < 4.5 ? vec3(0.58, 0.33, 0.86) : vec3(0.96, 0.72, 0.24);
     float tA = tid > 0.5 ? tm.a : 0.0;
-    base = mix(base, tcol, tA * (0.55 + rim * 0.4));
-    base = mix(base, vec3(0.55, 0.85, 1.0), st.r * (0.5 + rim * 0.45) * pulse);
+    base = mix(base, tcol, tA * (0.075 + rim * 0.24));
+    base = mix(base, vec3(0.09, 0.8, 1.0), st.r * (0.08 + rim * 0.2 + 0.69 * smoothstep(0.447,0.49,m)) * pulse);
     base = mix(base, vec3(1.0, 0.36, 0.28), st.g * (0.34 + rim * 0.45) * pulse);
     base = mix(base, vec3(1.0, 0.82, 0.3), st.b * rim);
     base = mix(base, vec3(1.0, 0.9, 0.5), st.a * (0.18 + rim * 0.5));
     float hov = step(abs(floor(g.x) - uHover.x), 0.1) * step(abs(floor(g.y) - uHover.y), 0.1);
     base = mix(base, vec3(1.0, 0.95, 0.75), hov * (0.18 + rim * 0.6));
-    base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.13, 0.07, onWater) * uGridOn);
+    base = mix(base, vec3(1.0, 0.97, 0.86), line * mix(0.062, 0.0, onWater) * uGridOn);
     return base;
   }`;
 const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: !SMOOTH && !MATTE, roughness: 0.92, metalness: 0 });
@@ -344,7 +348,7 @@ terrainMat.onBeforeCompile = (sh) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(transformed,1.0)).xyz; vGlow = glow;');
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGlow; varying vec3 vWP;\n' + GRID_GLSL)
-    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb = ' + (RIMBA ? 'vec3(0.17, 0.25, 0.07)' : 'vec3(0.13, 0.15, 0.06)') + ' * (0.8 + 0.4 * fnoise(vWP.xz * 1.7));\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);\n{ vec2 yg = (vWP.xz - uGridOrigin) / uTile; float yv = texture2D(uYardTex, yg / uDims).r + (fnoise(yg * 3.0) - 0.5) * 0.35; if (vWP.y > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, ' + (RIMBA ? 'vec3(0.42, 0.31, 0.19)' : 'vec3(0.15, 0.1, 0.06)') + ' * (0.8 + 0.35 * fnoise(yg * 11.0)), smoothstep(0.45, 0.62, yv)); }' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);' + (PADANG ? '\n{ vec3 sn = normalize(cross(dFdx(vWP), dFdy(vWP))); float st = 1.0 - smoothstep(0.45, 0.75, abs(sn.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.19, 0.1) * (0.75 + 0.45 * fnoise(vWP.xz * 2.3 + vWP.y * 1.7)), st); }' : ''))
+    .replace('#include <color_fragment>', '#include <color_fragment>' + PIX('vWP') + (PADANG ? '\nif (diffuseColor.g > diffuseColor.r * 1.05 && diffuseColor.g > diffuseColor.b) diffuseColor.rgb = ' + (RIMBA ? 'mix(vec3(0.073,0.114,0.035),vec3(0.235,0.255,0.082),fnoise(vWP.xz*0.38))' : 'vec3(0.13, 0.15, 0.06)') + ' * (0.8 + 0.4 * fnoise(vWP.xz * 1.7));\nelse if (vWP.y > 0.35 && diffuseColor.r > diffuseColor.g && diffuseColor.g > diffuseColor.b * 1.1) diffuseColor.rgb *= vec3(0.6, 0.47, 0.38);\n{ vec2 yg = (vWP.xz - uGridOrigin) / uTile; float yv = texture2D(uYardTex, yg / uDims).r + (fnoise(yg * 3.0) - 0.5) * 0.35; if (vWP.y > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, ' + (RIMBA ? 'mix(vec3(0.145,0.159,0.057),vec3(0.32,0.215,0.12),smoothstep(0.38,0.8,fnoise(vWP.xz*0.6)))' : 'vec3(0.15, 0.1, 0.06)') + ' * (0.8 + 0.35 * fnoise(yg * 11.0)), smoothstep(0.45, 0.62, yv)); }' : '') + '\nif (vWP.y > -0.4) diffuseColor.rgb = gridShade(diffuseColor.rgb, vWP, 0.0);' + (PADANG ? '\n{ vec3 sn = normalize(cross(dFdx(vWP), dFdy(vWP))); float st = 1.0 - smoothstep(0.45, 0.75, abs(sn.y)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.19, 0.1) * (0.75 + 0.45 * fnoise(vWP.xz * 2.3 + vWP.y * 1.7)), st); }' : ''))
     .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vWP);\n#include <dithering_fragment>')
     .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TOON_GLSL)
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.32, 0.06) * vGlow * (7.0 + 2.5 * sin(uTime * 1.7 + vWP.x * 0.8 + vWP.z * 0.5));');
@@ -477,7 +481,7 @@ function spriteMats() {
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = uvr.xy + uv * uvr.zw; vShade = shade;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade; varying vec3 vFW;\n' + GRID_GLSL)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n{ float mg = min(diffuseColor.r, diffuseColor.b) - diffuseColor.g; if (mg > 0.0) diffuseColor.rb -= mg * 0.9; }\ndiffuseColor.rgb *= vShade;\n' +
+      .replace('#include <map_fragment>', '#include <map_fragment>\n{ float mg = min(diffuseColor.r, diffuseColor.b) - diffuseColor.g; if (mg > 0.0) diffuseColor.rb -= mg * 0.9; }\ndiffuseColor.rgb *= vShade; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb,vec3(0.28,0.62,0.10))),0.27)*vec3(0.91,0.89,0.94);\n' +
         // see-through: if the ground behind this pixel (along the view ray, at body heights) holds a unit, thin the card to a 25% screen-door
         '{ vec3 dv = normalize(vFW - cameraPosition); float hit = 0.0; for (int k = 0; k < 3; k++) { float hy = 0.25 + float(k) * 0.85; if (vFW.y > hy + 0.15) { vec3 hp = vFW + dv * ((vFW.y - hy) / -dv.y); vec2 gq = (hp.xz - uGridOrigin) / uTile; vec2 gg = floor(gq) + 0.5; if (length(gq - gg) < 0.54 && gg.x > 0.0 && gg.y > 0.0 && gg.x < uDims.x && gg.y < uDims.y && texture2D(uTeamTex, gg / uDims).r > 0.0) hit = 1.0; } } if (hit > 0.5) discard; }')
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
@@ -489,6 +493,15 @@ function spriteMats() {
 // list items: { x, y, z, s }; names: atlas pictures to pick from; H: card height (world units) at the list's mean scale; shadow: footprint width factor
 function sprites(list, names, H, shadow = 0.5) {
   // Keep each starting plaza and the approach toward mid-map readable.
+  if (RIMBA && /^(01|02|03|04|05)-/.test(names[0])) {
+    // Keep clearings open and vary tree density without advancing the map RNG.
+    list = list.filter(it => {
+      const [c,r] = W.worldToTile(it.x,it.z) || [-1,-1];
+      const woodland = c >= 0 && W.tileAt(c,r) === 'A';
+      const n = Math.sin(it.x*31.2+it.z*13.9)*43758.5453;
+      return n-Math.floor(n) < (woodland ? .68 : .32);
+    });
+  }
   if (RIMBA && H >= 2) list = list.filter(it => !Object.values(W.FORTS).some(([c,r]) => {
     const [x,z] = W.tileCenter(c,r);
     const forward = (it.x-x) * Math.sign(W.MID-c) / W.TILE;
@@ -602,7 +615,7 @@ if (PADANG) { // dense swaying meadow + wild flowers
   for (let r = 0; r < W.ROWS; r++) for (let c = 0; c < W.COLS; c++) {
     const t = W.tileAt(c, r); if (!t || !'SAKHRD'.includes(t)) continue;
     const [cx, cz] = W.tileCenter(c, r);
-    for (let k = 0; k < dense; k++) { const lx = R() - 0.5, ly = R() - 0.5, x = cx + lx * W.TILE, z = cz + ly * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; const sd = roadSdf(c, r, lx, ly); if (sd < -0.015) continue; const yv = yAtT(c + 0.5 + lx, r + 0.5 + ly); if (yv > 0.6 || (yv > 0.48 && R() < 0.7)) continue; if (sd < 0.04 && R() < 0.3) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.7 + R() * 0.55 }); }
+    for (let k = 0; k < dense; k++) { const lx = R() - 0.5, ly = R() - 0.5, x = cx + lx * W.TILE, z = cz + ly * W.TILE; const y = W.heightAt(x, z); if (y < 0.15) continue; const sd = roadSdf(c, r, lx, ly); if (sd < -0.015) continue; const yv = yAtT(c + 0.5 + lx, r + 0.5 + ly); if (yv > 0.6 || (yv > 0.48 && R() < 0.7)) continue; if (sd < 0.04 && R() < 0.3) continue; clumps.push({ x, y: y - 0.03, z, ry: R() * 6.28, s: 0.42 + R() * 0.41 }); }
     if (R() < 0.45) for (let k = 0; k < 3; k++) { const x = cx + (R() - 0.5) * W.TILE, z = cz + (R() - 0.5) * W.TILE; flowers[R() < 0.7 ? 0 : 1].push({ x, y: W.heightAt(x, z) - 0.02, z, ry: R() * 6, s: 0.8 + R() * 0.5 }); }
   }
   const gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
@@ -616,7 +629,7 @@ if (PADANG) { // dense swaying meadow + wild flowers
         vPatch = sin(ip.x * 0.21 + sin(ip.z * 0.17) * 2.0) * cos(ip.z * 0.19 - ip.x * 0.05);`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvec4 fw = instanceMatrix * vec4(transformed, 1.0); vFW = (modelMatrix * fw).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; varying float vPatch;\n' + GRID_GLSL)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.84), vec3(1.12, 1.08, 0.8), smoothstep(-0.3, 0.7, vPatch))' + (RIMBA ? ' * vec3(0.98, 1.12, 0.8)' : '') + ';')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.84), vec3(1.12, 1.08, 0.8), smoothstep(-0.3, 0.7, vPatch))' + (RIMBA ? ' * vec3(0.94, 0.86, 1.06)' : '') + ';')
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = fogShade(gl_FragColor.rgb, vFW);\n#include <dithering_fragment>');
   };
   // split the meadow into 6x6-tile chunks so the camera only draws the grass it can see
@@ -719,7 +732,7 @@ if (RIMBA) { // kabut perang as real cloud banks: two soft layers floating over 
           vec2 q = vec2(vW.x * 0.045, vW.z * 0.11) * (1.0 + uK * 0.25) + vec2(uTime * 0.03, uTime * 0.008) * (1.0 + uK * 0.5) + uK * 13.0; // stretched: long low wisps
           float n = fbm(q);
           float unexp = 1.0 - smoothstep(0.12 + n * 0.25, 0.42 + n * 0.25, v);
-          float a = unexp * smoothstep(0.3, 0.75, n) * uA;
+          float a = unexp * smoothstep(0.22, 0.72, n) * uA;
           float lit = clamp(0.55 + (fbm(q + vec2(0.06, 0.04)) - n) * -6.0 + n * 0.45, 0.0, 1.0); // fake sun on the puffs
           vec3 col = mix(vec3(0.74, 0.77, 0.78), vec3(0.97, 0.97, 0.96), lit);
           gl_FragColor = vec4(col, a);
@@ -929,7 +942,7 @@ setTime('sore');
   }
   if (STYLE === 'kartun') { hemi.intensity *= 1.3; }
   if (PADANG) { sun.intensity = 2.9; sun.color.setHex(0xfff0d6); hemi.intensity = 0.62; hemi.groundColor.setHex(0x4a5a32); if (water) { water.material.uniforms.uShallow.value.setHex(0x3FB9B0); water.material.uniforms.uDeep.value.setHex(0x1B6E78); } }
-  if (RIMBA) { sun.intensity = 3.2; sun.color.setHex(0xfff1d2); hemi.intensity = 0.75; hemi.groundColor.setHex(0x3d5a26); if (water) { water.material.uniforms.uShallow.value.setHex(0x3E9FB0); water.material.uniforms.uDeep.value.setHex(0x1A5A78); } }
+  if (RIMBA) { scene.environmentIntensity = 0.32; sun.intensity = 2.28; sun.color.setHex(0xfff1d2); hemi.intensity = 0.75; hemi.groundColor.setHex(0x3d5a26); if (water) { water.material.uniforms.uShallow.value.setHex(0x548985); water.material.uniforms.uDeep.value.setHex(0x244950); } }
   if (MUNGIL) { hemi.intensity *= 1.55; sun.intensity = 2.3; hemi.groundColor.setHex(0xb0c890); renderer.toneMappingExposure = 1.0; }
   if (GLOSSY) { hemi.intensity *= 1.8; scene.environmentIntensity = 0.9; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.32; }); }
   if (VOXEL) { hemi.intensity *= 1.5; [terrainMat, propMat, propMatDS].forEach((m) => { m.roughness = 0.95; }); }
@@ -1019,3 +1032,17 @@ $('btn-q').textContent = quality === 2 ? 'HD' : 'SD';
 $('loading').remove();
 PW.ready = true;
 loop();
+
+// Fit a complete command row between the roster and the end-turn control.
+function fitCommandRow() {
+  const bar = $('cbar'), end = $('btn-end');
+  if (!bar.offsetWidth) return;
+  const edge = end.offsetWidth ? end.getBoundingClientRect().left - 16 : innerWidth - 14;
+  const left = Math.max(68, $('roster').getBoundingClientRect().right + 10);
+  const scale = Math.min(1, (edge - left) / bar.offsetWidth);
+  bar.style.left = (left + edge) / 2 + 'px';
+  bar.style.transform = 'translateX(-50%) scale(' + Math.max(.36,scale) + ')';
+}
+const hudObserver = new ResizeObserver(fitCommandRow);
+for (const id of ['cbar','btn-end','roster']) hudObserver.observe($(id));
+addEventListener('resize',fitCommandRow);
